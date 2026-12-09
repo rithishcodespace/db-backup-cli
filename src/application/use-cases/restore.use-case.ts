@@ -92,6 +92,14 @@ export class RestoreUseCase {
           dbType,
         });
 
+        let resolvedKey = input.key;
+        if (!resolvedKey && input.backupId && (backupRecord?.encrypted || backupRecord?.filePath?.endsWith('.enc'))) {
+          const keyEntry = this.keyManager.getKey(input.backupId);
+          if (keyEntry) {
+            resolvedKey = keyEntry.key;
+          }
+        }
+
         const restoreResponse = await this.httpClient.post(`${this.gatewayUrl}/api/restore`, {
           dbConfig: targetDbConfig,
           backupId: input.backupId,
@@ -100,7 +108,7 @@ export class RestoreUseCase {
             clean: input.clean !== false,
             ifExists: input.ifExists !== false,
             dryRun: false,
-            key: input.key,
+            key: resolvedKey,
             skipChecksum: input.skipChecksum,
             tables: input.tables,
           },
@@ -190,23 +198,12 @@ export class RestoreUseCase {
         throw new RestoreExecutionError(`Backup file not found at path: ${workingFilePath}`);
       }
 
-      // 3. Handle Encryption Check
+      // 3. Handle Encryption Check & Decryption (checksums are computed pre-encryption)
       const isEncrypted =
         backupRecord?.encrypted ||
         workingFilePath.endsWith('.enc') ||
         Boolean(input.key);
 
-      // 4. Verify Checksum (if recorded, not skipped, and not encrypted)
-      if (!input.skipChecksum && backupRecord?.checksum && !isEncrypted) {
-        log.debug('Verifying artifact SHA-256 checksum');
-        const calculatedChecksum = await this.cryptoService.calculateChecksum(workingFilePath);
-        if (calculatedChecksum !== backupRecord.checksum) {
-          throw new ChecksumMismatchError(backupRecord.checksum, calculatedChecksum);
-        }
-        log.info('Checksum verification passed', { checksum: calculatedChecksum });
-      }
-
-      // 5. Handle Decryption
       if (isEncrypted) {
         let decKey = input.key;
         if (!decKey && input.backupId) {
@@ -220,8 +217,9 @@ export class RestoreUseCase {
           throw new ConfigurationError('This backup is encrypted. Please provide an encryption key via --key <hex>.');
         }
 
-        const iv = backupRecord?.encryptionIv || '';
-        const tag = backupRecord?.encryptionTag || '';
+        const encMeta = backupRecord?.encryptionMetadata || {};
+        const iv = encMeta.iv || backupRecord?.encryptionIv || '';
+        const tag = encMeta.tag || backupRecord?.encryptionTag || '';
 
         const decryptedPath = path.join(
           os.tmpdir(),
@@ -232,6 +230,16 @@ export class RestoreUseCase {
         log.info('Decrypting backup artifact');
         await this.cryptoService.decryptFile(workingFilePath, decryptedPath, decKey, iv, tag);
         workingFilePath = decryptedPath;
+      }
+
+      // 4. Verify Checksum (on decrypted payload before decompression)
+      if (!input.skipChecksum && backupRecord?.checksum) {
+        log.debug('Verifying artifact SHA-256 checksum');
+        const calculatedChecksum = await this.cryptoService.calculateChecksum(workingFilePath);
+        if (calculatedChecksum !== backupRecord.checksum) {
+          throw new ChecksumMismatchError(backupRecord.checksum, calculatedChecksum);
+        }
+        log.info('Checksum verification passed', { checksum: calculatedChecksum });
       }
 
       // 5. Handle Decompression

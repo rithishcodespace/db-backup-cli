@@ -19,6 +19,7 @@ export function registerListCommand(program: Command): void {
     .action(async (options) => {
       try {
         let backups: any[] = [];
+        let backendReachable = false;
         try {
           const repo = new PrismaBackupRepository();
           const listUseCase = new ListBackupsUseCase(repo);
@@ -29,11 +30,12 @@ export function registerListCommand(program: Command): void {
             limit: parseInt(options.limit, 10),
             status: options.status,
           });
+          backendReachable = true;
         } catch {
           // Metadata service port 3005 is not directly exposed in Docker production mode
         }
 
-        if (backups.length === 0) {
+        if (!backendReachable || backups.length === 0) {
           try {
             const gatewayUrl = process.env.GATEWAY_URL || 'http://localhost:3000';
             const res = await httpClient.get(`${gatewayUrl}/api/dashboard/backups`, {
@@ -43,6 +45,7 @@ export function registerListCommand(program: Command): void {
                 limit: parseInt(options.limit, 10),
               },
             });
+            backendReachable = true;
             if (res?.data?.backups && res.data.backups.length > 0) {
               backups = res.data.backups.map((b: any) => ({
                 id: b.id,
@@ -60,6 +63,12 @@ export function registerListCommand(program: Command): void {
           } catch {
             // Ignore gateway connection issues if container is stopped
           }
+        }
+
+        if (!backendReachable) {
+          console.error(chalk.red('\n✗ Unable to reach dbvault background runtime.'));
+          console.log(chalk.dim('  Run "dbvault start" to launch background services and try again.\n'));
+          process.exit(1);
         }
         
         if (backups.length === 0) {

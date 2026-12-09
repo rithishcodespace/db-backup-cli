@@ -217,8 +217,11 @@ app.get('/api/jobs', async (req: Request, res: Response, next: NextFunction): Pr
     const where: any = {};
 
     if (status) {
-      const statusArr = (status as string).split(',').map((s) => s.trim());
-      where.status = statusArr.length > 1 ? { in: statusArr } : statusArr[0];
+      const statusRaw = Array.isArray(status) ? status.join(',') : String(status);
+      const statusArr = statusRaw.split(',').map((s) => s.trim()).filter(Boolean);
+      if (statusArr.length > 0) {
+        where.status = statusArr.length > 1 ? { in: statusArr } : statusArr[0];
+      }
     }
 
     if (dbType) where.dbType = String(dbType);

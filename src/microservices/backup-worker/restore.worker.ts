@@ -65,9 +65,16 @@ export async function handleRestoreJob(job: Job): Promise<{ success: boolean; re
     }
 
     if ((!workingFilePath || !fs.existsSync(workingFilePath)) && backupRecord?.fileName) {
-      const candidate = path.join(process.env.BACKUP_PATH || '/app/backups', 'backups', backupRecord.fileName);
-      if (fs.existsSync(candidate)) {
-        workingFilePath = candidate;
+      const baseDir = process.env.BACKUP_PATH || '/app/backups';
+      const candidates = [
+        path.join(baseDir, 'backups', backupRecord.fileName),
+        path.join(baseDir, backupRecord.fileName),
+      ];
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          workingFilePath = candidate;
+          break;
+        }
       }
     }
 
@@ -108,27 +115,8 @@ export async function handleRestoreJob(job: Job): Promise<{ success: boolean; re
 
     await job.updateProgress(35);
 
-    // 3. Verify Checksum
-    if (backupRecord?.checksum && !options.skipChecksum) {
-      log.info('Verifying backup checksum', { expectedChecksum: backupRecord.checksum });
-      const hash = crypto.createHash('sha256');
-      const fileStream = fs.createReadStream(workingFilePath);
-      for await (const chunk of fileStream) {
-        hash.update(chunk);
-      }
-      const actualChecksum = hash.digest('hex');
-
-      if (actualChecksum !== backupRecord.checksum) {
-        throw new Error(`Checksum mismatch. Expected ${backupRecord.checksum}, computed ${actualChecksum}.`);
-      }
-      await metadataClient.addLog(backupId, {
-        level: 'INFO',
-        message: 'Checksum verification passed',
-      });
-    }
-
-    // 4. Decrypt if Encrypted
-    const isEncrypted = Boolean(backupRecord?.encrypted || options.key);
+    // 3. Decrypt if Encrypted (checksums in metadata are computed pre-encryption)
+    const isEncrypted = Boolean(backupRecord?.encrypted || options.key || workingFilePath.endsWith('.enc'));
     if (isEncrypted) {
       const key = options.key || process.env.BACKUP_ENCRYPTION_KEY;
       if (!key) {
@@ -141,13 +129,34 @@ export async function handleRestoreJob(job: Job): Promise<{ success: boolean; re
       );
 
       const encMeta = backupRecord?.encryptionMetadata || {};
-      await cryptoService.decryptFile(workingFilePath, decryptedPath, key, encMeta.iv, encMeta.tag);
+      const iv = encMeta.iv || backupRecord?.encryptionIv || '';
+      const tag = encMeta.tag || backupRecord?.encryptionTag || '';
+      await cryptoService.decryptFile(workingFilePath, decryptedPath, key, iv, tag);
       workingFilePath = decryptedPath;
       temporaryFilesToClean.push(decryptedPath);
 
       await metadataClient.addLog(backupId || restoreId, {
         level: 'INFO',
         message: 'Backup decrypted successfully',
+      });
+    }
+
+    // 4. Verify Checksum (on decrypted payload before decompression)
+    if (backupRecord?.checksum && !options.skipChecksum) {
+      log.info('Verifying backup checksum', { expectedChecksum: backupRecord.checksum });
+      const hash = crypto.createHash('sha256');
+      const fileStream = fs.createReadStream(workingFilePath);
+      for await (const chunk of fileStream) {
+        hash.update(chunk);
+      }
+      const actualChecksum = hash.digest('hex');
+
+      if (actualChecksum !== backupRecord.checksum) {
+        throw new Error(`Checksum mismatch. Expected ${backupRecord.checksum}, computed ${actualChecksum}.`);
+      }
+      await metadataClient.addLog(backupId || restoreId, {
+        level: 'INFO',
+        message: 'Checksum verification passed',
       });
     }
 

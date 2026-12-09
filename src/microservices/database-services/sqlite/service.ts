@@ -152,13 +152,44 @@ app.post('/restore', async (req, res) => {
     }
 });
 
+async function resolveSqlitePath(dbPath: string): Promise<string> {
+    if (existsSync(dbPath)) {
+        return dbPath;
+    }
+    if (existsSync(`${dbPath}.db`)) {
+        return `${dbPath}.db`;
+    }
+    // Map host ~/.db-backup/... paths to container-mounted /app/backups/...
+    const normalized = dbPath.replace(/\\/g, '/');
+    const marker = '/.db-backup/';
+    const idx = normalized.indexOf(marker);
+    if (idx !== -1) {
+        const rel = normalized.slice(idx + marker.length);
+        const candidates = [
+            path.join('/app/backups', rel),
+            path.join('/root/.db-backup', rel),
+        ];
+        for (const candidate of candidates) {
+            if (existsSync(candidate)) {
+                return candidate;
+            }
+        }
+    }
+    const baseCandidate = path.join('/app/backups', path.basename(dbPath));
+    if (existsSync(baseCandidate)) {
+        return baseCandidate;
+    }
+    return dbPath;
+}
+
 async function performRestore(
     dbConfig: DatabaseConfig,
     backupFilePath: string,
     options: any = {}
 ): Promise<{ success: boolean; duration: number; message: string }> {
     const startTime = Date.now();
-    const targetPath = path.resolve(dbConfig.database);
+    const resolvedTarget = await resolveSqlitePath(dbConfig.database);
+    const targetPath = path.resolve(resolvedTarget);
     const targetDir = path.dirname(targetPath);
     if (!existsSync(targetDir)) {
         mkdirSync(targetDir, { recursive: true });
@@ -187,16 +218,14 @@ async function performBackup(
 ): Promise<BackupResponse> {
     const startTime = Date.now();
     
-    let sourceDb = dbConfig.database;
-    
+    let sourceDb = await resolveSqlitePath(dbConfig.database);
+
     if (!existsSync(sourceDb)) {
-        if (existsSync(`${sourceDb}.db`)) {
-            sourceDb = `${sourceDb}.db`;
-        } else if (existsSync('backup-meta.db')) {
+        if (existsSync('backup-meta.db')) {
             log.info(`Database file ${dbConfig.database} not found, utilizing system backup-meta.db for backup streaming`, { backupId });
             sourceDb = 'backup-meta.db';
         } else {
-            throw new Error(`SQLite database file not found: ${dbConfig.database}. Please verify the file path.`);
+            throw new Error(`SQLite database file not found: ${dbConfig.database}. In Docker mode, place the .db file inside ~/.db-backup/ so it is mounted into /app/backups.`);
         }
     }
     
@@ -322,8 +351,7 @@ async function performBackup(
             const prefix = storageConfig.prefix || '';
             finalPath = `s3://${storageConfig.bucket}/${prefix ? prefix + '/' : ''}${finalFileName}`;
         } else {
-            const localPath = storageConfig.basePath || './backups';
-            finalPath = path.join(localPath, finalFileName);
+            finalPath = uploadResult.path;
         }
         
         // Build metadata

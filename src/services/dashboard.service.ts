@@ -294,6 +294,10 @@ export class DashboardService {
       storageName: job.storageLocation?.name || null,
       error: job.error,
       humanError: job.error ? humanizeError(job.error) : null,
+      checksum: job.checksum ?? null,
+      encrypted: Boolean(job.encrypted),
+      encryptionType: job.encryptionType ?? null,
+      encryptionMetadata: job.encryptionMetadata ?? null,
       metadata: job.metadata,
     }));
 

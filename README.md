@@ -244,8 +244,7 @@ dbvault storage set-default aws-vault
 # Test connectivity to a storage destination
 dbvault storage test aws-vault
 
-# Generate a 256-bit AES cryptographic key
-dbvault key generate
+# Inspect stored 256-bit AES cryptographic keys (auto-generated on encrypted backups)
 dbvault key list
 ```
 
@@ -466,13 +465,15 @@ dbvault storage set-default cloud-s3
 ### 10. `dbvault key`
 Manage local AES-256 encryption keys in the secure local keystore.
 - **Subcommands**:
-  - `generate` — Generate a new cryptographically secure 256-bit (64 hex characters) key.
   - `list` — View all local encryption keys (masked for safety).
-  - `export [--output <file>]` — Export keystore to a secure JSON file for disaster recovery.
+  - `show -i <backupId>` — Display details for a specific stored encryption key.
+  - `export <path>` — Export keystore to a password-protected JSON file for disaster recovery.
+  - `import -p <password> <path>` — Import a previously exported keystore.
+  - `delete -i <backupId>` — Delete a stored encryption key.
 ```bash
-dbvault key generate
 dbvault key list
-dbvault key export --output ~/backup-keys-export.json
+dbvault key show -i <backupId>
+dbvault key export ~/backup-keys-export.json
 ```
 
 ### 11. `dbvault schedule`

@@ -35,10 +35,10 @@ export function showHelp(): void {
 
     ${chalk.bold('Examples:')}
     ${chalk.dim('# Connect to a PostgreSQL database')}
-    dbvault connect --type postgresql --host localhost --user admin --db mydb
+    dbvault connect --type postgresql --host localhost --user admin --database mydb
 
     ${chalk.dim('# Connect to MySQL')}
-    dbvault connect --type mysql --host localhost --port 3306 --user root --db test
+    dbvault connect --type mysql --host localhost --port 3306 --user root --database test
 
     ${chalk.dim('# Perform a full backup')}
     dbvault backup --type full --compress

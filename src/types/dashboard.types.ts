@@ -68,6 +68,10 @@ export interface BackupHistoryDTO {
   storageName: string | null;
   error: string | null;
   humanError?: string | null;
+  checksum?: string | null;
+  encrypted?: boolean;
+  encryptionType?: string | null;
+  encryptionMetadata?: any;
   metadata?: any;
 }
 
