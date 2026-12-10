@@ -15,6 +15,7 @@ import { config as appConfig } from '../../../config';
 import { S3StorageProvider } from '../../storage-service/providers/s3';
 import { LocalStorageProvider } from '../../storage-service/providers/local';
 import { validateBody, BackupRequestSchema } from '../../shared/validators';
+import { resolveContainerStoragePath } from '../../shared/utils/service-utils';
 import { APP_VERSION } from '../../../version';
 
 const log = createModuleLogger('sqlite-backup-service');
@@ -309,7 +310,7 @@ async function performBackup(
             await s3Provider.initialize();
             uploadResult = await s3Provider.uploadStream(currentStream, finalFileName);
         } else {
-            const localPath = storageConfig.basePath || './backups';
+            const localPath = resolveContainerStoragePath(storageConfig.basePath);
             
             if (!existsSync(localPath)) {
                 mkdirSync(localPath, { recursive: true });

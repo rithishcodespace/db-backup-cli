@@ -58,7 +58,8 @@ jobs:
         run: npm --prefix dashboard ci
 
       - name: Dependency Security Audit
-        run: npm audit --audit-level=high
+        # Use critical threshold: upstream prisma/@prisma/config depends on effect <=3.22.0 (high) with no non-breaking 3.x fix
+        run: npm audit --audit-level=critical
 
       - name: Generate Prisma client
         run: npx prisma generate

@@ -46,6 +46,8 @@ ENV BACKUP_PATH=/app/backups
 RUN apk add --no-cache \
     postgresql-client \
     mysql-client \
+    mariadb \
+    mariadb-connector-c \
     mongodb-tools \
     sqlite \
     redis \

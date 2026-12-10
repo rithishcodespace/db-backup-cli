@@ -15,6 +15,13 @@ export const DatabaseConfigSchema = v.object({
   host: v.optional(v.string('Host must be a string')),
   port: v.optional(
     v.pipe(
+      v.union([
+        v.number('Port must be a number'),
+        v.pipe(
+          v.string('Port must be a number'),
+          v.transform((val) => Number(val))
+        ),
+      ]),
       v.number('Port must be a number'),
       v.integer('Port must be an integer'),
       v.minValue(1, 'Port must be greater than 0'),

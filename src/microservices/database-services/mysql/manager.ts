@@ -1,4 +1,4 @@
-import { spawn, ChildProcess } from 'child_process';
+import { spawn, execFileSync, ChildProcess } from 'child_process';
 import { createGzip } from 'zlib';
 import { pipeline } from 'stream/promises';
 import { v4 as uuidv4 } from 'uuid';
@@ -16,6 +16,7 @@ import { DecryptionTransform } from './transforms/decryption';
 import { IncrementalBackupMetadata, BackupChain, BackupResult } from './types';
 import { createHash } from 'crypto';
 import { resolveDatabaseHost } from '../../shared/utils/service-utils';
+import { cryptoService } from '../../../infrastructure/crypto/aes256-crypto.service';
 
 const log = createModuleLogger('mysql-backup-manager');
 
@@ -268,6 +269,20 @@ export class MySQLIncrementalBackupManager {
 
         const binlogStatus = await this.getCurrentBinlogPosition(dbConfig);
 
+        const binDir = path.join(process.cwd(), 'bin');
+        const envPath = process.env.PATH ? `${process.env.PATH}:${binDir}` : binDir;
+        const env = { ...process.env, PATH: envPath, MYSQL_PWD: dbConfig.password };
+
+        let binlogFlag = '--source-data=2';
+        try {
+            const verOut = execFileSync('mysqldump', ['--version'], { env, encoding: 'utf8' });
+            if (/MariaDB|Distrib 10\.|Distrib 11\.|Distrib 5\./i.test(verOut)) {
+                binlogFlag = '--master-data=2';
+            }
+        } catch {
+            // fallback to default flag
+        }
+
         const args = [
             `--host=${resolveDatabaseHost(dbConfig.host)}`,
             `--port=${String(dbConfig.port || 3306)}`,
@@ -279,7 +294,7 @@ export class MySQLIncrementalBackupManager {
             `--hex-blob`,
             `--add-drop-table`,
             `--flush-logs`,
-            `--source-data=2`,
+            binlogFlag,
             dbConfig.database
         ];
 
@@ -293,9 +308,6 @@ export class MySQLIncrementalBackupManager {
             });
         }
 
-        const binDir = path.join(process.cwd(), 'bin');
-        const envPath = process.env.PATH ? `${binDir}:${process.env.PATH}` : binDir;
-        const env = { ...process.env, PATH: envPath, MYSQL_PWD: dbConfig.password };
         const mysqldump = spawn('mysqldump', args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
 
         const writeStream = createWriteStream(filePath);
@@ -391,31 +403,27 @@ export class MySQLIncrementalBackupManager {
         };
     }
 
-    private async encryptBackupFile(filePath: string, encryptionKey: string, originalFileName: string): Promise<{
+    private async encryptBackupFile(filePath: string, encryptionKey: string, _originalFileName: string): Promise<{
         filePath: string;
         fileName: string;
         metadata: { iv: string; tag: string; algorithm: string; version: number };
     }> {
         const encryptedFileName = `${path.basename(filePath, '.sql.gz')}_encrypted.enc`;
         const encryptedFilePath = path.join(path.dirname(filePath), encryptedFileName);
-        
-        const readStream = createReadStream(filePath);
-        const writeStream = createWriteStream(encryptedFilePath);
-        const encryptTransform = new EncryptionTransform(encryptionKey, originalFileName);
-        
-        await pipeline(readStream, encryptTransform, writeStream);
-        
-        const metadata = encryptTransform.getEncryptionMetadata();
-        if (!metadata.tag) {
-            throw new Error('Encryption failed: no authentication tag generated');
-        }
-        
+
+        const encResult = await cryptoService.encryptFile(filePath, encryptedFilePath, encryptionKey);
+
         await fs.unlink(filePath);
-        
+
         return {
             filePath: encryptedFilePath,
             fileName: encryptedFileName,
-            metadata: metadata as { iv: string; tag: string; algorithm: string; version: number }
+            metadata: {
+                iv: encResult.iv,
+                tag: encResult.tag,
+                algorithm: encResult.algorithm,
+                version: ENCRYPTION_VERSION,
+            },
         };
     }
 
@@ -488,7 +496,7 @@ export class MySQLIncrementalBackupManager {
         const targetBinlogFiles = binlogFiles.slice(startFileIndex, endFileIndex + 1);
 
         const binDir = path.join(process.cwd(), 'bin');
-        const envPath = process.env.PATH ? `${binDir}:${process.env.PATH}` : binDir;
+        const envPath = process.env.PATH ? `${process.env.PATH}:${binDir}` : binDir;
         const env = { ...process.env, PATH: envPath, MYSQL_PWD: dbConfig.password };
         const mysqlbinlogArgs = [
             `--host=${resolveDatabaseHost(dbConfig.host)}`,
@@ -821,7 +829,7 @@ export class MySQLIncrementalBackupManager {
         }
 
         const binDir = path.join(process.cwd(), 'bin');
-        const envPath = process.env.PATH ? `${binDir}:${process.env.PATH}` : binDir;
+        const envPath = process.env.PATH ? `${process.env.PATH}:${binDir}` : binDir;
         const env = { ...process.env, PATH: envPath, MYSQL_PWD: dbConfig.password };
 
         const gunzip = spawn('gunzip', ['-c', restoreFile]);
@@ -887,7 +895,7 @@ export class MySQLIncrementalBackupManager {
         }
 
         const binDir = path.join(process.cwd(), 'bin');
-        const envPath = process.env.PATH ? `${binDir}:${process.env.PATH}` : binDir;
+        const envPath = process.env.PATH ? `${process.env.PATH}:${binDir}` : binDir;
         const env = { ...process.env, PATH: envPath, MYSQL_PWD: dbConfig.password };
 
         const gunzip = spawn('gunzip', ['-c', restoreFile]);

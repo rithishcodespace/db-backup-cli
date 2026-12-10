@@ -16,7 +16,7 @@ import { LocalStorageProvider } from '../../storage-service/providers/local';
 import path from 'path';
 import { createWriteStream } from 'fs';
 import { validateBody, BackupRequestSchema } from '../../shared/validators';
-import { resolveDatabaseHost } from '../../shared/utils/service-utils';
+import { resolveDatabaseHost, resolveContainerStoragePath } from '../../shared/utils/service-utils';
 import { APP_VERSION } from '../../../version';
 
 const log = createModuleLogger('mongodb-backup-service');
@@ -338,7 +338,7 @@ async function performBackup(
             await s3Provider.initialize();
             uploadResult = await s3Provider.uploadStream(currentStream, finalFileName);
         } else {
-            const localPath = storageConfig.basePath || './backups';
+            const localPath = resolveContainerStoragePath(storageConfig.basePath);
             const fs = require('fs');
             
             if (!fs.existsSync(localPath)) {
@@ -381,8 +381,7 @@ async function performBackup(
             const prefix = storageConfig.prefix || '';
             finalPath = `s3://${storageConfig.bucket}/${prefix ? prefix + '/' : ''}${finalFileName}`;
         } else {
-            const localPath = storageConfig.basePath || './backups';
-            finalPath = path.join(localPath, finalFileName);
+            finalPath = uploadResult.path;
         }
         
         // Build metadata

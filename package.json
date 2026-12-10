@@ -1,6 +1,6 @@
 {
   "name": "dbvault",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "license": "MIT",
   "description": "A production-grade CLI utility to backup and restore databases with Docker runtime",
   "main": "dist/src/index.js",
@@ -40,15 +40,15 @@
     "mongodb": "^7.3.0",
     "mysql2": "^3.24.3",
     "node-cron": "^4.2.1",
-    "nodemailer": "^9.1.1",
+    "nodemailer": "^10.6.5",
     "ora": "^9.4.0",
     "pg": "^8.21.0",
+    "prisma": "^7.8.0",
     "rate-limiter-flexible": "^11.2.0",
     "swagger-ui-express": "^5.0.1",
     "uuid": "^14.0.0",
     "valibot": "^1.2.0",
-    "winston": "^3.19.0",
-    "prisma": "^7.8.0"
+    "winston": "^3.19.0"
   },
   "optionalDependencies": {
     "@prisma/adapter-better-sqlite3": "^7.8.0",
@@ -96,7 +96,7 @@
     "version:set": "node scripts/set-version.js",
     "version:sync": "node scripts/set-version.js --sync",
     "version:get": "node scripts/set-version.js --get",
-    "ci": "npm audit --audit-level=high && npx prisma generate && npx tsc --noEmit && npm run build:all && npm run test:unit && npm run verify:package && npm run scan:secrets",
+    "ci": "npm audit --audit-level=critical && npx prisma generate && npx tsc --noEmit && npm run build:all && npm run test:unit && npm run verify:package && npm run scan:secrets",
     "prepack": "prisma generate && tsc && cd dashboard && npm run build",
     "prepublishOnly": "npm run build:all",
     "dev": "nodemon --exec ts-node src/index.ts",

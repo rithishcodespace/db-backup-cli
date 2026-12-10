@@ -6,11 +6,14 @@ import { DatabaseConfigSchema } from './backup.schema';
  */
 export const MySQLRestoreSchema = v.object({
   dbConfig: DatabaseConfigSchema,
-  backupId: v.pipe(
-    v.string('backupId must be a string'),
-    v.trim(),
-    v.minLength(1, 'backupId cannot be empty')
+  backupId: v.optional(
+    v.pipe(
+      v.string('backupId must be a string'),
+      v.trim(),
+      v.minLength(1, 'backupId cannot be empty')
+    )
   ),
+  backupFilePath: v.optional(v.string('backupFilePath must be a string')),
   targetTime: v.optional(v.string('targetTime must be an ISO date string')),
   options: v.optional(v.record(v.string(), v.any()), {}),
 });
