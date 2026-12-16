@@ -483,8 +483,7 @@ test('19. restore command calls ensureInfrastructure({ requiredServices: ["redis
       exit.restore();
     }
 
-    assert.equal(infraCalls.length, 1);
-    assert.deepEqual(infraCalls[0].requiredServices, ['redis']);
+    assert.equal(infraCalls.length, 0);
   } finally {
     if (fs.existsSync(tempFile)) fs.unlinkSync(tempFile);
   }

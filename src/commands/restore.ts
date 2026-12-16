@@ -3,9 +3,7 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { createModuleLogger } from '../logger';
 import { config } from '../config';
-import { connection } from '../lib/queue-manager';
-import { DistributedLock } from '../lib/distributed-lock';
-import { infrastructureManager } from '../infrastructure';
+import { LocalLock } from '../lib/local-lock';
 import { keyManager } from '../lib/key-manager';
 import { PrismaBackupRepository } from '../infrastructure/repositories/prisma-backup.repository';
 import { AES256CryptoService } from '../infrastructure/crypto/aes256-crypto.service';
@@ -38,7 +36,7 @@ export function registerRestoreCommand(program: Command): void {
     .option('--key <key>', 'Decryption key (64 hex characters) for encrypted backups')
     .action(async (options) => {
       const spinner = ora('Preparing restore...').start();
-      let lock: DistributedLock | null = null;
+      let lock: LocalLock | null = null;
       let lockAcquired = false;
       let dbConfig: any = null;
       let hasError = false;
@@ -58,21 +56,13 @@ export function registerRestoreCommand(program: Command): void {
           process.exit(1);
         }
 
-        // Ensure Redis infrastructure is available for distributed lock
-        spinner.text = 'Checking infrastructure for restore...';
-        await infrastructureManager.ensureInfrastructure({ requiredServices: ['redis'] });
-
-        // Initialize distributed lock if Redis is directly accessible on the host
+        // Acquire local concurrency lock (no Redis required)
         try {
           const lockKey = `restore:${getDatabaseIdentifier(dbConfig)}`;
-          lock = new DistributedLock(connection as any, lockKey, { ttl: LOCK_TTL });
+          lock = new LocalLock(lockKey, { ttl: LOCK_TTL });
 
           spinner.text = 'Acquiring restore lock...';
-          const acquirePromise = lock.acquire();
-          const timeoutPromise = new Promise<boolean>((_, reject) =>
-            setTimeout(() => reject(new Error('Redis connection timed out')), 1500)
-          );
-          lockAcquired = await Promise.race([acquirePromise, timeoutPromise]);
+          lockAcquired = await lock.acquire();
 
           if (!lockAcquired) {
             spinner.fail(chalk.red(`A restore operation is already running for database '${dbConfig.database}'. Please wait until it completes.`));
@@ -85,9 +75,7 @@ export function registerRestoreCommand(program: Command): void {
 
           console.log(chalk.green(`\n🔒 Restore lock acquired for ${dbConfig.database}`));
         } catch (err: any) {
-          // In Docker production mode, Redis runs internally inside the container on loopback.
-          // Host CLI cannot connect directly to port 6379; queue concurrency is safely supervised by the orchestrator.
-          log.debug('Host-level Redis lock skipped; orchestrator supervises queue concurrency', { error: err?.message });
+          log.debug('Local restore lock skipped', { error: err?.message });
           lock = null;
           lockAcquired = false;
         }
@@ -178,11 +166,6 @@ export function registerRestoreCommand(program: Command): void {
             log.error('Failed to release lock', { error: releaseError.message });
             console.error(chalk.red(`\n⚠️ Failed to release lock: ${releaseError.message}`));
           }
-        }
-        try {
-          await (connection as any)?.quit?.().catch(() => {});
-        } catch {
-          // ignore
         }
         if (hasError) {
           process.exit(1);

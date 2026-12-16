@@ -51,7 +51,7 @@ export const env: EnvironmentConfig = {
   PORT: gatewayPort,
   ORCHESTRATOR_URL: process.env.ORCHESTRATOR_URL || 'http://localhost:3001',
   METADATA_SERVICE_URL: process.env.METADATA_SERVICE_URL || 'http://127.0.0.1:3005',
-  DATABASE_URL: process.env.DATABASE_URL || 'file:./backup-meta.db',
+  DATABASE_URL: process.env.DATABASE_URL || `file:${path.join(os.homedir(), '.db-backup', 'backup-meta.db')}`,
   REDIS_HOST: process.env.REDIS_HOST || 'localhost',
   REDIS_PORT: parsePort(process.env.REDIS_PORT, 6379),
   CORS_ORIGIN: parseCorsOrigins(process.env.CORS_ORIGIN),

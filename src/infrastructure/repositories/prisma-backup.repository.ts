@@ -1,12 +1,38 @@
 import { metadataClient, MetadataClient } from '../../lib/metadata-client';
 import { IBackupRepository } from '../../domain/interfaces/backup-repository.interface';
 import { BackupJobModel, StorageLocationModel } from '../../domain/models';
+import { prisma, connectDatabase } from '../../config/database';
 
 export class PrismaBackupRepository implements IBackupRepository {
-  constructor(private readonly client: MetadataClient = metadataClient) {}
+  private dbInitialized = false;
+
+  constructor(private readonly client?: MetadataClient) {}
+
+  private useDirectSqlite(): boolean {
+    return !this.client && process.env.METADATA_MODE !== 'http';
+  }
+
+  private async ensureDb(): Promise<void> {
+    if (!this.dbInitialized) {
+      await connectDatabase();
+      this.dbInitialized = true;
+    }
+  }
+
+  private getClient(): MetadataClient {
+    return this.client || metadataClient;
+  }
 
   async findJobById(id: string): Promise<BackupJobModel | null> {
-    const job = await this.client.getJob(id);
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const job = await prisma.backupJob.findUnique({
+        where: { id },
+        include: { storageLocation: true },
+      });
+      return (job as unknown as BackupJobModel) || null;
+    }
+    const job = await this.getClient().getJob(id);
     return (job as unknown as BackupJobModel) || null;
   }
 
@@ -16,7 +42,18 @@ export class PrismaBackupRepository implements IBackupRepository {
     skip?: number;
     orderBy?: any;
   }): Promise<BackupJobModel[]> {
-    const res = await this.client.listJobs({
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const jobs = await prisma.backupJob.findMany({
+        where: params?.where,
+        take: params?.take,
+        skip: params?.skip,
+        orderBy: params?.orderBy || { startedAt: 'desc' },
+        include: { storageLocation: true },
+      });
+      return (jobs || []) as unknown as BackupJobModel[];
+    }
+    const res = await this.getClient().listJobs({
       status: params?.where?.status,
       dbType: params?.where?.dbType,
       dbName: params?.where?.dbName,
@@ -28,27 +65,55 @@ export class PrismaBackupRepository implements IBackupRepository {
   }
 
   async createJob(data: any): Promise<BackupJobModel> {
-    const job = await this.client.createJob(data);
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const job = await prisma.backupJob.create({ data });
+      return job as unknown as BackupJobModel;
+    }
+    const job = await this.getClient().createJob(data);
     return job as unknown as BackupJobModel;
   }
 
   async updateJob(id: string, data: any): Promise<BackupJobModel> {
-    const job = await this.client.updateJob(id, data);
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const job = await prisma.backupJob.update({ where: { id }, data });
+      return job as unknown as BackupJobModel;
+    }
+    const job = await this.getClient().updateJob(id, data);
     return job as unknown as BackupJobModel;
   }
 
   async findStorageByName(name: string): Promise<StorageLocationModel | null> {
-    const storage = await this.client.getStorage(name);
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const storage = await prisma.storageLocation.findUnique({ where: { name } });
+      return (storage as unknown as StorageLocationModel) || null;
+    }
+    const storage = await this.getClient().getStorage(name);
     return (storage as unknown as StorageLocationModel) || null;
   }
 
   async findDefaultStorage(): Promise<StorageLocationModel | null> {
-    const storage = await this.client.getDefaultStorage();
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const storage = await prisma.storageLocation.findFirst({ where: { isDefault: true, enabled: true } });
+      return (storage as unknown as StorageLocationModel) || null;
+    }
+    const storage = await this.getClient().getDefaultStorage();
     return (storage as unknown as StorageLocationModel) || null;
   }
 
   async listStorages(enabledOnly = true): Promise<StorageLocationModel[]> {
-    const storages = await this.client.listStorage(enabledOnly);
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const storages = await prisma.storageLocation.findMany({
+        where: enabledOnly ? { enabled: true } : undefined,
+        orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+      });
+      return (storages || []) as unknown as StorageLocationModel[];
+    }
+    const storages = await this.getClient().listStorage(enabledOnly);
     return (storages || []) as unknown as StorageLocationModel[];
   }
 }
