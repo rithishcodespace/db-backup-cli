@@ -18,6 +18,7 @@ import { registerInfraCommand } from './commands/infra';
 import { registerDoctorCommand } from './commands/doctor';
 import { registerPitrCommand } from './commands/pitr';
 import { registerLifecycleCommands } from './commands/lifecycle';
+import { registerServeCommand } from './commands/serve';
 
   // Creates CLI object
   const program = new Command();
@@ -79,6 +80,7 @@ if (process.argv.includes('--worker')) {
 
   // Register commands
   registerLifecycleCommands(program);
+  registerServeCommand(program);
   registerInitCommand(program);
   registerConfigCheckCommand(program);
   registerConnectCommand(program);

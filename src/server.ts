@@ -2,6 +2,8 @@ import http from 'http';
 import { app } from './app';
 import { env } from './config/env';
 import { createModuleLogger } from './utils/logger';
+import { connectDatabase, disconnectDatabase } from './config/database';
+import { cronScheduler } from './services/cron-scheduler.service';
 
 const log = createModuleLogger('server');
 
@@ -15,6 +17,7 @@ async function gracefulShutdown(signal: string) {
   isShuttingDown = true;
 
   log.info(`Received ${signal}, commencing graceful shutdown...`);
+  cronScheduler.stop();
 
   // Stop accepting new connections
   server.close(async (err) => {
@@ -24,7 +27,7 @@ async function gracefulShutdown(signal: string) {
       log.info('HTTP server closed successfully');
     }
 
-
+    await disconnectDatabase().catch(() => {});
     process.exit(err ? 1 : 0);
   });
 
@@ -46,6 +49,10 @@ process.on('uncaughtException', (error) => {
 process.on('unhandledRejection', (reason: any) => {
   log.error('Unhandled Promise Rejection in server process', { reason: reason?.message || reason });
 });
+
+connectDatabase()
+  .then(() => cronScheduler.start())
+  .catch((err) => log.warn('Background scheduler startup skipped', { error: err?.message }));
 
 server.listen(port, () => {
   log.info(`API Gateway listening on port ${port} (env: ${env.NODE_ENV})`);
