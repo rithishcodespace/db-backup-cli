@@ -1,24 +1,23 @@
 import { metadataClient, MetadataClient } from '../lib/metadata-client';
+import { PrismaBackupRepository } from '../infrastructure/repositories/prisma-backup.repository';
 
-export class BackupRepository {
-  constructor(private readonly client: MetadataClient = metadataClient) {}
+export class BackupRepository extends PrismaBackupRepository {
+  constructor(private readonly metadata: MetadataClient = metadataClient) {
+    super(metadata);
+  }
 
   async findActiveJobs() {
-    return this.client.getActiveJobs();
+    return this.metadata.getActiveJobs();
   }
 
-  async findJobById(id: string) {
-    return this.client.getJob(id);
-  }
-
-  async findManyJobs(params: {
+  override async findManyJobs(params: {
     where?: any;
     take?: number;
     skip?: number;
     orderBy?: any;
     include?: any;
   }) {
-    const result = await this.client.listJobs({
+    const result = await this.metadata.listJobs({
       status: params.where?.status?.in || params.where?.status,
       dbType: params.where?.dbType,
       dbName: params.where?.dbName,
@@ -31,19 +30,11 @@ export class BackupRepository {
   }
 
   async countJobs(where?: any): Promise<number> {
-    return this.client.countJobs(where);
-  }
-
-  async createJob(data: any) {
-    return this.client.createJob(data);
-  }
-
-  async updateJob(id: string, data: any) {
-    return this.client.updateJob(id, data);
+    return this.metadata.countJobs(where);
   }
 
   async findLogs(params: { where?: any; take?: number; orderBy?: any }) {
-    return this.client.getLogs({
+    return this.metadata.getLogs({
       backupJobId: params.where?.backupJobId,
       level: params.where?.level,
       take: params.take,
@@ -51,7 +42,7 @@ export class BackupRepository {
   }
 
   async createLog(data: any) {
-    return this.client.addLog(data.backupJobId, {
+    return this.metadata.addLog(data.backupJobId, {
       level: data.level,
       message: data.message,
       details: data.details,
@@ -59,14 +50,14 @@ export class BackupRepository {
   }
 
   async countJobsSince(sinceDate: Date, statusList?: string[]): Promise<number> {
-    return this.client.countJobs({
+    return this.metadata.countJobs({
       startedAt: { gte: sinceDate },
       status: statusList ? { in: statusList } : undefined,
     });
   }
 
   async findRecentFailedJobs(sinceDate: Date, limit = 5) {
-    const res = await this.client.listJobs({
+    const res = await this.metadata.listJobs({
       status: ['FAILED', 'failed'],
       since: sinceDate,
       take: limit,
