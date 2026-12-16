@@ -16,12 +16,14 @@ export class S3StorageProvider implements StorageProvider {
   constructor(config: StorageConfig) {
     this.bucket = config.bucket;
     this.region = config.region || 'us-east-1';
-    
+
     this.client = new S3Client({
       region: this.region,
+      ...(config.endpoint ? { endpoint: config.endpoint } : {}),
+      ...(config.forcePathStyle !== undefined ? { forcePathStyle: Boolean(config.forcePathStyle) } : {}),
       credentials: {
-        accessKeyId: config.accessKey,
-        secretAccessKey: config.secretKey,
+        accessKeyId: config.accessKey || config.accessKeyId || '',
+        secretAccessKey: config.secretKey || config.secretAccessKey || '',
       },
     });
   }
@@ -38,6 +40,18 @@ export class S3StorageProvider implements StorageProvider {
       log.error('S3 initialization failed', { error });
       throw new Error(`S3 initialization failed: ${error}`);
     }
+  }
+
+  async downloadStream(remotePath: string): Promise<Readable> {
+    const command = new GetObjectCommand({
+      Bucket: this.bucket,
+      Key: remotePath,
+    });
+    const response = await this.client.send(command);
+    if (!response.Body) {
+      throw new Error('Empty response body from S3');
+    }
+    return response.Body as Readable;
   }
 
   async uploadStream(stream: Readable, remotePath: string): Promise<any> {

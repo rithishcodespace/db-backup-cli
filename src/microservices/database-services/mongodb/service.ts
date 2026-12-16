@@ -257,7 +257,9 @@ export async function performBackup(
                 bucket: storageConfig.bucket,
                 region: storageConfig.region || 'us-east-1',
                 accessKey: storageConfig.accessKey,
-                secretKey: storageConfig.secretKey
+                secretKey: storageConfig.secretKey,
+                endpoint: storageConfig.endpoint,
+                forcePathStyle: storageConfig.forcePathStyle,
             });
 
             await s3Provider.initialize();

@@ -23,6 +23,8 @@ export function registerStorageCommand(program: Command): void {
     .option('--access-key <key>', 'S3 access key')
     .option('--secret-key <key>', 'S3 secret key')
     .option('--prefix <prefix>', 'S3 prefix/folder path')
+    .option('--endpoint <url>', 'Custom S3-compatible endpoint URL (e.g. MinIO, R2, B2)')
+    .option('--force-path-style', 'Use path-style S3 addressing (required by MinIO)', false)
     .action(async (options) => {
       const spinner = ora('Adding storage location...').start();
       
@@ -44,14 +46,16 @@ export function registerStorageCommand(program: Command): void {
         }
         
         // Build config based on type
-        const config = options.type === 'local' 
+        const config: any = options.type === 'local' 
           ? { basePath: options.path || './backups' }
           : {
               bucket: options.bucket,
               region: options.region || 'us-east-1',
               accessKey: options.accessKey,
               secretKey: options.secretKey,
-              prefix: options.prefix || ''
+              prefix: options.prefix || '',
+              ...(options.endpoint ? { endpoint: options.endpoint } : {}),
+              ...(options.forcePathStyle ? { forcePathStyle: true } : {}),
             };
         
         // Create storage location
@@ -76,6 +80,12 @@ export function registerStorageCommand(program: Command): void {
         } else {
           console.log(chalk.dim(`  Bucket: ${config.bucket}`));
           console.log(chalk.dim(`  Region: ${config.region}`));
+          if (config.endpoint) {
+            console.log(chalk.dim(`  Endpoint: ${config.endpoint}`));
+          }
+          if (config.forcePathStyle) {
+            console.log(chalk.dim(`  Path Style: Enabled`));
+          }
           if (config.prefix) {
             console.log(chalk.dim(`  Prefix: ${config.prefix}`));
           }

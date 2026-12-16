@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
-import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from 'crypto';
 import chalk from 'chalk';
 
 const KEYSTORE_DIR = path.join(os.homedir(), '.db-backup');
@@ -45,6 +45,20 @@ export class KeyManager {
 
     private getOrCreateMasterKey(): Buffer {
         if (this.masterKey) {
+            return this.masterKey;
+        }
+
+        const passphrase = process.env.DBVAULT_MASTER_PASSPHRASE;
+        const saltFile = path.join(KEYSTORE_DIR, 'master.salt');
+        if (passphrase) {
+            let salt: Buffer;
+            if (fs.existsSync(saltFile)) {
+                salt = Buffer.from(fs.readFileSync(saltFile, 'utf-8'), 'hex');
+            } else {
+                salt = randomBytes(SALT_LENGTH);
+                fs.writeFileSync(saltFile, salt.toString('hex'), { mode: 0o600 });
+            }
+            this.masterKey = scryptSync(passphrase, salt, 32);
             return this.masterKey;
         }
 

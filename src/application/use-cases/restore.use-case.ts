@@ -1,6 +1,10 @@
 import path from 'path';
 import os from 'os';
-import { existsSync, unlinkSync } from 'fs';
+import { existsSync, unlinkSync, createWriteStream } from 'fs';
+import { createDecipheriv, createHash } from 'crypto';
+import { createGunzip } from 'zlib';
+import { Readable, Transform } from 'stream';
+import { pipeline } from 'stream/promises';
 import { RestoreRequestInputDTO, RestoreExecutionResultDTO } from '../dto';
 import { IBackupRepository } from '../../domain/interfaces/backup-repository.interface';
 import { ICryptoService } from '../../domain/interfaces/crypto-service.interface';
@@ -166,7 +170,102 @@ export class RestoreUseCase {
           tempFilesToClean.push(tempDownloadPath);
 
           const remotePath = backupRecord.storagePath || backupRecord.fileName;
-          log.info('Downloading backup artifact from cloud storage', { remotePath });
+          log.info('Streaming backup artifact from cloud storage', { remotePath });
+
+          if (typeof (storageProvider as any).downloadStream === 'function') {
+            const sourceStream: Readable = await (storageProvider as any).downloadStream(remotePath);
+            let currentStream: Readable = sourceStream;
+
+            const isEncrypted =
+              backupRecord?.encrypted ||
+              remotePath.endsWith('.enc') ||
+              Boolean(input.key);
+
+            if (isEncrypted) {
+              let decKey = input.key;
+              if (!decKey && input.backupId) {
+                const keyEntry = this.keyManager.getKey(input.backupId);
+                if (keyEntry) decKey = keyEntry.key;
+              }
+              if (!decKey) {
+                throw new ConfigurationError('This backup is encrypted. Please provide an encryption key via --key <hex>.');
+              }
+              const encMeta = backupRecord?.encryptionMetadata || {};
+              const iv = Buffer.from(encMeta.iv || backupRecord?.encryptionIv || '', 'base64');
+              const tag = Buffer.from(encMeta.tag || backupRecord?.encryptionTag || '', 'base64');
+              const decipher = createDecipheriv('aes-256-gcm', Buffer.from(decKey, 'hex'), iv);
+              decipher.setAuthTag(tag);
+              currentStream = currentStream.pipe(decipher);
+            }
+
+            let computedChecksum: string | null = null;
+            if (!input.skipChecksum && backupRecord?.checksum) {
+              const hash = createHash('sha256');
+              const checksumPass = new Transform({
+                transform(chunk, _enc, cb) {
+                  hash.update(chunk);
+                  cb(null, chunk);
+                },
+                flush(cb) {
+                  computedChecksum = hash.digest('hex');
+                  cb();
+                },
+              });
+              currentStream = currentStream.pipe(checksumPass);
+            }
+
+            const isGz = remotePath.endsWith('.gz') || remotePath.endsWith('.gz.enc');
+            if (isGz) {
+              currentStream = currentStream.pipe(createGunzip());
+            }
+
+            const finalName = path.basename(remotePath).replace(/\.enc$/, '').replace(/\.gz$/, '');
+            const streamedPath = path.join(os.tmpdir(), `db-backup-streamed-${Date.now()}-${finalName || 'restore.sql'}`);
+            tempFilesToClean.push(streamedPath);
+
+            await pipeline(currentStream, createWriteStream(streamedPath));
+
+            if (computedChecksum && backupRecord?.checksum && computedChecksum !== backupRecord.checksum) {
+              throw new ChecksumMismatchError(backupRecord.checksum, computedChecksum);
+            }
+
+            if (input.dryRun) {
+              return {
+                success: true,
+                backupId: input.backupId,
+                message: 'Dry run completed successfully. Streaming verification, decryption, and decompression passed.',
+                duration: (Date.now() - startTime) / 1000,
+              };
+            }
+
+            workingFilePath = streamedPath;
+            // Skip duplicate file-based decrypt/checksum/decompress steps below
+            const activeDbConfig = this.configStore.get('database');
+            if (!activeDbConfig) {
+              throw new ConfigurationError('No active database configuration found. Please run connect first.');
+            }
+            const targetDbConfig = {
+              ...activeDbConfig,
+              database: input.database || activeDbConfig.database,
+            };
+            const dbType = backupRecord?.dbType || targetDbConfig.type;
+            const adapter = this.adapterFactory.getAdapter(dbType);
+            const res = await adapter.restore({
+              dbConfig: targetDbConfig,
+              backupFilePath: workingFilePath,
+              backupRecord,
+              tables: input.tables,
+              clean: input.clean,
+              ifExists: input.ifExists,
+              dryRun: false,
+            });
+            return {
+              success: res.success,
+              backupId: input.backupId,
+              message: res.message || 'Database restored successfully via streaming S3 pipeline.',
+              duration: (Date.now() - startTime) / 1000,
+            };
+          }
 
           await storageProvider.download(remotePath, tempDownloadPath);
           workingFilePath = tempDownloadPath;

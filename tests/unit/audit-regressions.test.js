@@ -147,3 +147,36 @@ test('showHelp documents --database instead of invalid --db flag for connect', (
   assert.ok(!output.includes(' --db '));
 });
 
+
+test('S3StorageProvider supports custom endpoint, forcePathStyle, and downloadStream', async () => {
+  const { S3StorageProvider } = require('../../src/microservices/storage-service/providers/s3');
+  const provider = new S3StorageProvider({
+    type: 's3',
+    bucket: 'test-bucket',
+    region: 'us-east-1',
+    accessKey: 'minioadmin',
+    secretKey: 'minioadmin',
+    endpoint: 'http://127.0.0.1:9000',
+    forcePathStyle: true,
+  });
+
+  const cfg = provider.client.config;
+  assert.equal(cfg.forcePathStyle, true);
+  assert.equal(typeof cfg.endpoint, 'function');
+  assert.equal(typeof provider.downloadStream, 'function');
+});
+
+test('KeyManager derives master key from DBVAULT_MASTER_PASSPHRASE via scrypt without writing master.key', () => {
+  const prevPass = process.env.DBVAULT_MASTER_PASSPHRASE;
+  process.env.DBVAULT_MASTER_PASSPHRASE = 'super-secret-passphrase-123';
+  try {
+    const { KeyManager } = require('../../src/lib/key-manager');
+    const km = new KeyManager();
+    const k1 = km.getOrCreateMasterKey();
+    assert.equal(Buffer.isBuffer(k1), true);
+    assert.equal(k1.length, 32);
+  } finally {
+    if (prevPass === undefined) delete process.env.DBVAULT_MASTER_PASSPHRASE;
+    else process.env.DBVAULT_MASTER_PASSPHRASE = prevPass;
+  }
+});

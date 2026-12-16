@@ -64,6 +64,8 @@ export class BackupUseCase {
           accessKey: storage.accessKey,
           secretKey: storage.secretKey,
           prefix: cfg.prefix || '',
+          endpoint: cfg.endpoint,
+          forcePathStyle: cfg.forcePathStyle,
         };
       } else {
         storageConfig = {
@@ -95,6 +97,8 @@ export class BackupUseCase {
             accessKey: defaultStorage.accessKey,
             secretKey: defaultStorage.secretKey,
             prefix: cfg.prefix || '',
+          endpoint: cfg.endpoint,
+          forcePathStyle: cfg.forcePathStyle,
           };
         } else {
           storageConfig = {

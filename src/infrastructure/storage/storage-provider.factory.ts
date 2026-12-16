@@ -17,6 +17,8 @@ export class StorageProviderFactory {
         accessKeyId: storageConfig.accessKey || process.env.AWS_ACCESS_KEY_ID || '',
         secretAccessKey: storageConfig.secretKey || process.env.AWS_SECRET_ACCESS_KEY || '',
         prefix: storageConfig.prefix || configJson.prefix || '',
+        endpoint: (storageConfig as any).endpoint || configJson.endpoint,
+        forcePathStyle: (storageConfig as any).forcePathStyle ?? configJson.forcePathStyle,
       });
     }
 
