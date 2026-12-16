@@ -64,32 +64,32 @@ Real-time log streaming directly from worker execution containers, featuring sev
 
 ## 🏗️ System Architecture
 
-**DBVault** employs an all-in-one containerized microservices architecture with an asynchronous, event-driven queue pipeline powered by **BullMQ** and **Redis**. Long-running database dumps never block the CLI or HTTP request threads; instead, backup and restore jobs are dispatched through supervised worker engines with automatic retry policies, credential scrubbing, and atomic storage handoffs.
+**DBVault** uses a **Modular Monolith** architecture designed for zero-friction CLI execution and optional background daemon hosting (`dbvault serve`). CLI commands (`backup`, `restore`, `pitr`, `list`, `storage`, `schedule`, `doctor`) run directly in-process via Clean Architecture use cases and Node.js `stream.pipeline`, backed by SQLite in `WAL` mode (`~/.db-backup/backup-meta.db`) and atomic local concurrency locks.
 
 <div align="center">
   <img src="https://raw.githubusercontent.com/rithishcodespace/db-backup-cli/main/docs/images/architecture.png" alt="DBVault System Architecture" width="100%" />
 </div>
 
 > **Security & Concurrency Architecture Highlights**:
-> 1. **Single Public Port Security**: Port **`3000`** is the **only** port exposed to the host machine. All inter-service communications (Redis `:6379`, Orchestrator `:3001`, Workers `:3010-:3013`, Scheduler `:3020`, Storage `:3030`, Notification `:3040`, and Metadata `:3005`) communicate strictly across container-internal loopback (`127.0.0.1`), preventing any external network exposure of internal subsystems.
-> 2. **Least Privilege Container**: The production container executes under the dedicated non-root user **`dbvault`** (`UID:GID 10001:10001`), ensuring container processes cannot compromise host environments.
-> 3. **Single Metadata Service Boundary**: The **Metadata Service** is the **sole owner** of `backup-meta.db`. No other microservice or CLI process accesses SQLite directly or imports Prisma. Database access is encapsulated behind this dedicated HTTP service boundary (`MetadataClient`), eliminating cross-process file locking contention. SQLite runs in `WAL` mode (`busy_timeout = 5000ms`, `synchronous = NORMAL`) for high-throughput, crash-resilient persistence.
+> 1. **Standalone In-Process Execution**: Zero mandatory Docker, Redis, or PM2 overhead—database dumps and restores stream directly in-process via `stream.pipeline` with bounded memory.
+> 2. **Optional Non-Root Daemon (`dbvault serve`)**: A single Express 5 + `node-cron` daemon exposes the React telemetry dashboard, Swagger UI (`/api-docs`), and REST API on port `3000` with `authMiddleware` and rate limiting on all mutating endpoints. When run in Docker, it executes under the dedicated non-root user **`dbvault`** (`UID:GID 10001:10001`).
+> 3. **Direct SQLite WAL Persistence & Local Locking**: Metadata is stored in `~/.db-backup/backup-meta.db` using SQLite `WAL` mode (`busy_timeout = 5000ms`, `synchronous = NORMAL`) via Prisma, with atomic file-based `LocalLock` preventing overlapping backups or restores.
 
 
 ---
 
 ## 🌟 Key Features
 
-* **Multi-Engine Backup & Restore**: Native, zero-disk-overhead streaming support for **PostgreSQL**, **MySQL / MariaDB**, **MongoDB**, and **SQLite**.
+* **Multi-Engine Backup & Restore**: Native streaming support for **PostgreSQL**, **MySQL / MariaDB**, **MongoDB**, and **SQLite**.
 * **PostgreSQL Point-In-Time Recovery (PITR)**: Continuous Write-Ahead Log (WAL) archiving via PostgreSQL's `archive_command`, timeline inspection, and timestamp recovery (`recovery_target_time`).
 * **MySQL Binary Log Incremental Chains**: Automated incremental backups tracking `mysqlbinlog` position intervals relative to full base level-0 dumps.
-* **Asynchronous Distributed Queues**: Powered by **BullMQ** and **Redis** for concurrency management, automatic backoff retries, and job state isolation.
-* **Bank-Grade AES-256-GCM Encryption**: Payloads encrypted before storage with unique IVs, auth tags, and an isolated local keystore (`dbvault key`).
-* **Multi-Cloud Storage Targets**: Seamless destination abstraction supporting local disks and AWS S3 buckets (with presigned URLs and streaming uploads).
-* **Automated Cron Scheduling**: Persistent cron schedules (`dbvault schedule`) managed through an autonomous background scheduler daemon.
-* **Proactive Diagnostics (`dbvault doctor`)**: Real-time evaluation of daemon health, host directories, port collisions, keystores, and container health.
-* **On-Demand Infrastructure Lifecycle Manager (`dbvault infra`)**: Autonomous Docker Compose adapter to start, stop, restart, and inspect service health on demand.
-* **Interactive Onboarding (`dbvault init`)**: Beautiful step-by-step terminal wizard powered by `@clack/prompts`.
+* **In-Process Streaming & Concurrency Control**: Node.js `stream.pipeline` for bounded-memory transfers and atomic `LocalLock` to prevent overlapping jobs without external brokers.
+* **Bank-Grade AES-256-GCM Encryption**: Payloads encrypted before storage with unique IVs, auth tags, and an isolated local keystore (`dbvault key`, with optional `DBVAULT_MASTER_PASSPHRASE` scrypt KEK).
+* **Multi-Cloud & S3-Compatible Storage**: Seamless destination abstraction supporting local disks, AWS S3, and S3-compatible providers (`--endpoint`, `--force-path-style` for MinIO, R2, B2) with single-pass streaming restores.
+* **Automated Cron Scheduling**: Persistent cron schedules (`dbvault schedule`) executed by the `dbvault serve` background `node-cron` scheduler.
+* **Proactive Diagnostics (`dbvault doctor`)**: Real-time evaluation of local DB client tools (`pg_dump`, `mysqldump`, `mongodump`, `sqlite3`), configuration health, SQLite metadata, and keystores.
+* **Optional Container Runtime (`dbvault serve`)**: Lightweight non-root Docker image (`UID:GID 10001:10001`) for environments without local DB client binaries.
+* **Interactive Onboarding (`dbvault init`)**: Step-by-step terminal wizard powered by `@clack/prompts`.
 * **Complete OpenAPI 3.0 & Swagger UI**: Interactive API documentation hosted at `http://localhost:3000/api-docs`.
 * **Zero Credential Leaks**: Custom Winston logging pipeline automatically scrubs passwords, API keys, S3 secrets, and connection URIs from stdout and log files.
 

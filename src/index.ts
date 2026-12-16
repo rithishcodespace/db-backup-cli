@@ -20,36 +20,10 @@ import { registerPitrCommand } from './commands/pitr';
 import { registerLifecycleCommands } from './commands/lifecycle';
 import { registerServeCommand } from './commands/serve';
 
-  // Creates CLI object
-  const program = new Command();
+const program = new Command();
 
-// WORKER MODE: Start BullMQ workers
-if (process.argv.includes('--worker')) {
-  console.log(chalk.blue('\n Starting BullMQ workers...'));
-  console.log(chalk.dim('  • Backup Worker (processing backup jobs)'));
-  console.log(chalk.dim('  • Storage Worker (uploading to S3/local)'));
-  console.log(chalk.dim('  • Notification Worker (sending Slack/Email)'));
-  console.log(chalk.dim(`\n  Redis: ${process.env.REDIS_HOST || 'localhost'}:${process.env.REDIS_PORT || 6379}\n`));
-  
-  // Import workers - this starts them automatically
-  require('./microservices/backup-worker');
-  
-  // Keep the process alive for workers
-  process.on('SIGINT', () => {
-    console.log(chalk.yellow('\n🛑 Shutting down workers...'));
-    process.exit(0);
-  });
-  
-  process.on('SIGTERM', () => {
-    console.log(chalk.yellow('\n🛑 Shutting down workers...'));
-    process.exit(0);
-  });
-  
-  // Workers will keep the process running
-  // Do NOT call process.exit() here - workers need to stay alive
-} else {
-
-  // CLI MODE: Only runs when NOT in worker mode  
+{
+  // CLI MODE
   // Configure CLI
   program
     .name('dbvault')

@@ -31,7 +31,7 @@ RUN npm prune --omit=dev
 RUN npm rebuild better-sqlite3
 
 # ==========================================
-# Stage 3: All-in-One Production Runtime
+# Stage 3: Lightweight Non-Root Runtime
 # ==========================================
 FROM node:20-alpine AS runner
 
@@ -39,10 +39,10 @@ WORKDIR /app
 
 ENV NODE_ENV=production
 ENV PORT=3000
-ENV GATEWAY_PORT=3000
 ENV BACKUP_PATH=/app/backups
+ENV DATABASE_URL=file:/app/data/backup-meta.db
 
-# Install native database client tools, redis server, and utilities
+# Install native database client tools
 RUN apk add --no-cache \
     postgresql-client \
     mysql-client \
@@ -50,14 +50,13 @@ RUN apk add --no-cache \
     mariadb-connector-c \
     mongodb-tools \
     sqlite \
-    redis \
     bash \
     ca-certificates \
     curl \
     libstdc++
 
-# Install PM2 process supervisor globally
-RUN npm install -g pm2
+# Create dedicated non-root user (UID:GID 10001:10001)
+RUN addgroup -g 10001 -S dbvault && adduser -u 10001 -S dbvault -G dbvault
 
 # Copy production artifacts
 COPY package*.json prisma.config.js ./
@@ -70,21 +69,18 @@ COPY --from=backend-builder /app/bin ./bin
 COPY --from=backend-builder /app/scripts ./scripts
 COPY --from=dashboard-builder /app/dashboard/dist ./dashboard/dist
 
-# Copy PM2 configuration and entrypoint
-COPY ecosystem.config.js ./ecosystem.config.js
 COPY docker/entrypoint.sh ./docker/entrypoint.sh
 RUN chmod +x ./docker/entrypoint.sh
 
-# Create runtime directories for data, backups, and logs
-RUN mkdir -p /app/data /app/data/redis /app/backups /app/logs /app/tmp /root/.db-backup \
-    && chmod -R 775 /app/data /app/backups /app/logs /app/tmp /root/.db-backup
+# Create runtime directories owned by non-root user dbvault
+RUN mkdir -p /app/data /app/backups /app/logs /app/tmp /home/dbvault/.db-backup \
+    && chown -R dbvault:dbvault /app /home/dbvault
 
-# Publish strictly port 3000 (API Gateway)
+USER dbvault
+
 EXPOSE 3000
 
-# Container healthcheck
-HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=3 \
-  CMD curl -f http://127.0.0.1:3000/health || exit 1
+HEALTHCHECK --interval=10s --timeout=5s --start-period=10s --retries=3 \
+  CMD curl -f http://127.0.0.1:3000/health?shallow=true || exit 1
 
-# Start container through production entrypoint
 ENTRYPOINT ["/app/docker/entrypoint.sh"]

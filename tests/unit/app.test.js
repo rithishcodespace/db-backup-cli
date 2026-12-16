@@ -5,17 +5,6 @@ const assert = require('node:assert/strict');
 const request = require('supertest');
 const { app, createApp } = require('../../src/app');
 
-test.after(async () => {
-  try {
-    const { connection } = require('../../src/lib/queue-manager');
-    if (connection && typeof connection.disconnect === 'function') {
-      connection.disconnect();
-    }
-  } catch {
-    // ignore
-  }
-});
-
 test('createApp returns an Express instance with routing capabilities', () => {
   const instance = createApp();
   assert.equal(typeof instance, 'function');

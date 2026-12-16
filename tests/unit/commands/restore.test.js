@@ -57,8 +57,6 @@ function loadRestoreCommand(overrides = {}) {
       '../../config/database': { prisma, connectDatabase: async () => {} },
       '../lib/prisma': { prisma },
       '../lib/local-lock': { LocalLock: FakeDistributedLock },
-      '../lib/distributed-lock': { DistributedLock: FakeDistributedLock },
-      '../lib/queue-manager': { connection: { quit: async () => {}, disconnect: async () => {}, on: () => {} } },
       '../utils/http-client': { __esModule: true, default: {}, httpClient: {} },
       '../infrastructure': overrides.infrastructure || { infrastructureManager: { ensureInfrastructure: async () => ({ healthy: true, running: true }) } },
     },
