@@ -1,4 +1,5 @@
 import { Client, ClientConfig } from 'pg';
+import fs from 'fs';
 import path from 'path';
 import { BaseDatabaseAdapter } from './base.adapter';
 import {
@@ -118,7 +119,21 @@ export class PostgresAdapter extends BaseDatabaseAdapter {
     const password = dbConfig.password || '';
     const database = dbConfig.database;
 
-    const isCustomDump = backupFilePath.endsWith('.dump') || backupFilePath.endsWith('.custom');
+    let hasPgDumpMagic = false;
+    try {
+      const fd = fs.openSync(backupFilePath, 'r');
+      const header = Buffer.alloc(5);
+      const bytesRead = fs.readSync(fd, header, 0, 5, 0);
+      fs.closeSync(fd);
+      hasPgDumpMagic = bytesRead === 5 && header.toString('ascii') === 'PGDMP';
+    } catch {
+      hasPgDumpMagic = false;
+    }
+
+    const isCustomDump =
+      hasPgDumpMagic ||
+      backupFilePath.endsWith('.dump') ||
+      backupFilePath.endsWith('.custom');
     const env = { PGPASSWORD: password };
 
     if (isCustomDump) {

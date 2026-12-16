@@ -9,8 +9,8 @@
 [![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://hub.docker.com/r/rithish2006/dbvault)
 [![Tests](https://img.shields.io/badge/Tests-120%20Passed-success?style=for-the-badge&logo=checkmarx&logoColor=white)](https://github.com/rithishcodespace/db-backup-cli)
 
-**A production-grade, distributed database disaster recovery and automated backup platform.**  
-Featuring Point-In-Time Recovery (PITR), BullMQ asynchronous worker queues, multi-cloud storage (AWS S3 & Local), AES-256-GCM encryption, OpenAPI 3.0 specifications, and a real-time companion telemetry web dashboard.
+**A production-grade, modular monolith database disaster recovery and automated backup platform.**  
+Featuring in-process `stream.pipeline` execution, Point-In-Time Recovery (PITR), `node-cron` scheduling, multi-cloud storage (AWS S3 / S3-compatible & Local), AES-256-GCM encryption, OpenAPI 3.0 specifications, and an optional real-time companion web dashboard.
 
 ```bash
 npm install -g dbvault
@@ -27,7 +27,7 @@ npx dbvault --help
 ## 📸 Visual Showcase
 
 ### 1. Proactive Health Diagnostics (`dbvault doctor`)
-The built-in diagnostic engine validates Node.js versions, configuration health, Docker daemon states, Redis connectivity, database access, keystores, and microservice HTTP endpoints before executing critical jobs.
+The built-in diagnostic engine validates Node.js versions, configuration health, local database client tools (`pg_dump`, `mysqldump`, `mongodump`, `sqlite3`), SQLite WAL metadata, keystores, and optional daemon health before executing critical jobs.
 
 <div align="center">
   <img src="https://raw.githubusercontent.com/rithishcodespace/db-backup-cli/main/docs/images/cli-doctor.png" alt="DB Backup Doctor Diagnostics" width="780" />
@@ -36,7 +36,7 @@ The built-in diagnostic engine validates Node.js versions, configuration health,
 ---
 
 ### 2. Companion Real-Time Monitoring Dashboard
-A modern React + Vite monitoring dashboard providing 24-hour reliability metrics, queue saturation rates, live active backup tracking, and complete execution histories.
+A modern React + Vite monitoring dashboard served by `dbvault serve`, providing 24-hour reliability metrics, active backup tracking, storage telemetry, and complete execution histories.
 
 <div align="center">
   <img src="https://raw.githubusercontent.com/rithishcodespace/db-backup-cli/main/docs/images/dashboard-overview.png" alt="Companion Dashboard Overview" width="950" />
@@ -44,8 +44,8 @@ A modern React + Vite monitoring dashboard providing 24-hour reliability metrics
 
 ---
 
-### 3. Distributed Microservices Health Matrix
-Live ping telemetry monitoring all 9 microservices, database workers, Redis connection state, and BullMQ worker process allocations.
+### 3. System & Engine Health Matrix
+Live health telemetry monitoring the Express API daemon, SQLite WAL metadata store, `node-cron` scheduler, and configured database engine availability.
 
 <div align="center">
   <img src="https://raw.githubusercontent.com/rithishcodespace/db-backup-cli/main/docs/images/dashboard-health-matrix.png" alt="Microservices Health Matrix" width="950" />
@@ -53,8 +53,8 @@ Live ping telemetry monitoring all 9 microservices, database workers, Redis conn
 
 ---
 
-### 4. Real-Time Log Inspector & Live Socket Stream
-Real-time log streaming directly from worker execution containers, featuring severity filtering (INFO, WARN, ERROR), job ID correlation, and auto-scrolling telemetry.
+### 4. Real-Time Log Inspector & Live Stream
+Real-time log streaming from the DBVault daemon and backup pipeline, featuring severity filtering (INFO, WARN, ERROR), job ID correlation, and auto-scrolling telemetry.
 
 <div align="center">
   <img src="https://raw.githubusercontent.com/rithishcodespace/db-backup-cli/main/docs/images/dashboard-log-stream.png" alt="Real-time Log Inspector" width="950" />
@@ -67,7 +67,7 @@ Real-time log streaming directly from worker execution containers, featuring sev
 **DBVault** uses a **Modular Monolith** architecture designed for zero-friction CLI execution and optional background daemon hosting (`dbvault serve`). CLI commands (`backup`, `restore`, `pitr`, `list`, `storage`, `schedule`, `doctor`) run directly in-process via Clean Architecture use cases and Node.js `stream.pipeline`, backed by SQLite in `WAL` mode (`~/.db-backup/backup-meta.db`) and atomic local concurrency locks.
 
 <div align="center">
-  <img src="https://raw.githubusercontent.com/rithishcodespace/db-backup-cli/main/docs/images/architecture.png" alt="DBVault System Architecture" width="100%" />
+  <img src="https://raw.githubusercontent.com/rithishcodespace/db-backup-cli/main/docs/images/architecture.jpg" alt="DBVault Modular Monolith Architecture" width="100%" />
 </div>
 
 > **Security & Concurrency Architecture Highlights**:
@@ -99,7 +99,7 @@ Real-time log streaming directly from worker execution containers, featuring sev
 
 ### Prerequisites
 - **Node.js** `>= 18.0.0`
-- **Docker** & **Docker Compose** (for the all-in-one production runtime)
+- **Docker** & **Docker Compose** (optional, for running the containerized `dbvault serve` daemon)
 
 ### 1. Installation
 
@@ -199,14 +199,13 @@ The following flowchart illustrates the typical operational lifecycle of a produ
    ```bash
    dbvault init
    ```
-2. Inspect environment health, required ports, Redis, Docker, and file permissions:
+2. Inspect environment health, local database client tools, SQLite metadata, and file permissions:
    ```bash
    dbvault doctor
    ```
-3. Start the production runtime container:
+3. *(Optional)* Start the web dashboard, API, and cron scheduler daemon:
    ```bash
-   dbvault start
-   dbvault status
+   dbvault serve
    ```
 
 ### Stage 2: Database Connection & Verification
@@ -259,9 +258,6 @@ dbvault backup --storage aws-vault --compress --encrypt
 
 # Backup specific tables only
 dbvault backup --tables users,orders,transactions
-
-# Non-blocking asynchronous backup queued via BullMQ
-dbvault backup --async
 ```
 
 ### Stage 5: Scheduling & Multi-Channel Alerts
@@ -336,18 +332,23 @@ dbvault init
 ```
 
 ### 2. `dbvault doctor`
-Audits environment dependencies (Node.js, Docker, Compose), port health, Redis broker, background microservices, metadata SQLite database, and keystore state.
+Audits environment dependencies (Node.js, local database client binaries `pg_dump`, `mysqldump`, `mongodump`, `sqlite3`), configuration health, SQLite WAL metadata database, and keystore state.
 ```bash
 dbvault doctor
 ```
 
-### 3. Production Container Lifecycle: `start`, `status`, `stop`, `restart`, `logs`
-Manage the unified production container (`rithish2006/dbvault:1.0.0`) directly from the host CLI:
-- **`dbvault start`** — Launches the background container and waits for the API gateway and workers to reach healthy status.
-- **`dbvault status`** — Displays health metrics for the container, uptime, port bindings, and internal microservices.
+### 3. `dbvault serve` & Optional Container Lifecycle
+Run the Express API, React Web Dashboard, Swagger UI (`/api-docs`), and `node-cron` scheduler directly on the host:
+```bash
+dbvault serve
+```
+
+Or manage the optional non-root Docker container (`rithish2006/dbvault`, `UID:GID 10001:10001`):
+- **`dbvault start`** — Launches the background container and waits for `dbvault serve` to reach healthy status.
+- **`dbvault status`** — Displays health metrics for the container, uptime, and port bindings.
 - **`dbvault stop`** — Gracefully terminates container execution while safely preserving all backup volumes and SQLite metadata.
 - **`dbvault restart`** — Performs a graceful restart cycle and verifies health readiness.
-- **`dbvault logs [--tail <lines>] [--follow]`** — Streams real-time aggregated container telemetry directly to stdout.
+- **`dbvault logs [--tail <lines>] [--follow]`** — Streams real-time container telemetry directly to stdout.
 
 ```bash
 dbvault start
@@ -373,7 +374,7 @@ dbvault connect --type postgresql --host 127.0.0.1 --port 5432 --user postgres -
 ```
 
 ### 5. `dbvault backup`
-Trigger a database backup via the decoupled application use case and worker mesh.
+Trigger an in-process streaming database backup via the application use case and `LocalLock`.
 - **Options**:
   - `-t, --type <type>`: Backup type: `full` or `incremental` *(default: full)*
   - `--incremental`: Alias to trigger incremental backup
@@ -386,13 +387,12 @@ Trigger a database backup via the decoupled application use case and worker mesh
   - `-n, --name <name>`: Custom base name for backup artifact
   - `--tables <tables>`: Comma-separated list of tables to include
   - `--exclude-tables <tables>`: Comma-separated list of tables to skip
-  - `--async`: Submit job to BullMQ queue and return immediately
 ```bash
 # Full backup with compression and AES-256-GCM encryption
 dbvault backup --compress --encrypt
 
-# Backup specific tables to S3 asynchronously
-dbvault backup --tables users,orders --storage s3 --async
+# Backup specific tables to S3
+dbvault backup --tables users,orders --storage s3
 ```
 
 ### 6. `dbvault list`
@@ -572,25 +572,17 @@ The API Gateway hosts interactive **Swagger UI** documentation and raw OpenAPI 3
 
 ---
 
-## 🐳 Production Container Runtime
+## 🐳 Optional Container Runtime (`dbvault serve`)
 
-DBVault is packaged as a hardened, all-in-one Alpine container running under the dedicated non-root **`dbvault`** user (`UID:GID 10001:10001`). Orchestrated via [`docker-compose.yml`](https://github.com/rithishcodespace/db-backup-cli/blob/main/docker-compose.yml), it isolates all background workers, database drivers, and the Redis broker behind a single external port.
+DBVault can optionally run inside a hardened, single-process Alpine container under the dedicated non-root **`dbvault`** user (`UID:GID 10001:10001`). Orchestrated via [`docker-compose.yml`](https://github.com/rithishcodespace/db-backup-cli/blob/main/docker-compose.yml), it runs `dbvault serve` with zero Redis, BullMQ, or PM2 overhead.
 
-### Port & Networking Model
+### Port & Runtime Model
 
-| Service | Port | Exposure | Description |
+| Component | Port | Exposure | Description |
 | :--- | :---: | :---: | :--- |
-| **API Gateway & Dashboard** | `3000` | **Public (Host Bound)** | Express API, React Web Dashboard, and Swagger UI |
-| **Redis 7 Broker** | `6379` | **Internal Loopback** | In-memory message broker & BullMQ queue transport |
-| **Backup Orchestrator** | `3001` | **Internal Loopback** | BullMQ job queue manager and coordinator |
-| **Metadata Service** | `3005` | **Internal Loopback** | Sole owner of SQLite WAL metadata store |
-| **PostgreSQL Engine** | `3010` | **Internal Loopback** | `pg_dump`, `pg_basebackup`, and WAL archiver |
-| **MySQL Engine** | `3011` | **Internal Loopback** | `mysqldump` and `mysqlbinlog` incremental |
-| **MongoDB Engine** | `3012` | **Internal Loopback** | `mongodump` and `mongorestore` streaming |
-| **SQLite Engine** | `3013` | **Internal Loopback** | SQLite WAL snapshot and restore engine |
-| **Scheduler Service** | `3020` | **Internal Loopback** | Cron-based automated execution daemon |
-| **Storage Service** | `3030` | **Internal Loopback** | Local disk and AWS S3 storage provider |
-| **Notification Service** | `3040` | **Internal Loopback** | Slack Webhook and Nodemailer SMTP dispatcher |
+| **`dbvault serve` Daemon** | `3000` | **Public (Host Bound)** | Express 5 API, React Web Dashboard, Swagger UI (`/api-docs`), and `node-cron` scheduler |
+| **SQLite WAL Metadata Store** | — | **Local Volume** | `~/.db-backup/backup-meta.db` managed via Prisma ORM (`WAL` + `busy_timeout`) |
+| **Database & Storage Adapters** | — | **In-Process** | Streaming `pg_dump`, `mysqldump`, `mongodump`, `sqlite3`, Local Disk, and S3-compatible providers |
 
 ```bash
 # Manage via CLI (Recommended)

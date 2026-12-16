@@ -47,12 +47,12 @@ class MockProcessRunner {
 
 // ==================== Tests ====================
 
-test('1. Default engine selection defaults to docker', () => {
+test('1. Default engine selection defaults to local', () => {
   const prevEngine = process.env.ENGINE;
   delete process.env.ENGINE;
   try {
     const manager = new InfrastructureManager();
-    assert.equal(manager.getEngine(), 'docker');
+    assert.equal(manager.getEngine(), 'local');
   } finally {
     if (prevEngine !== undefined) process.env.ENGINE = prevEngine;
   }
@@ -180,7 +180,14 @@ test('10. Infrastructure startup reconciles services when unhealthy', async () =
   };
 
   const manager = new InfrastructureManager(adapter, local, mockProber);
-  await manager.ensureInfrastructure({ silent: true, timeoutMs: 5000 });
+  const prevEngine = process.env.ENGINE;
+  process.env.ENGINE = 'docker';
+  try {
+    await manager.ensureInfrastructure({ silent: true, timeoutMs: 5000 });
+  } finally {
+    if (prevEngine !== undefined) process.env.ENGINE = prevEngine;
+    else delete process.env.ENGINE;
+  }
 
   // Verify runner.exec WAS called with 'up'
   const upCalls = runner.calls.filter((c) => c.args.includes('up'));
@@ -196,29 +203,35 @@ test('11. Readiness timeout throws InfrastructureTimeoutError listing failing se
   const adapter = new DockerComposeAdapter(runner);
   const local = new LocalAdapter(runner);
 
-  // Mock prober where PostgreSQL worker always fails
+  // Mock prober where api-gateway always fails
   const mockProber = async (svc) => ({
     name: svc.name,
     serviceKey: svc.serviceKey,
     port: svc.port,
-    status: svc.serviceKey === 'postgres-backup' ? 'unhealthy' : 'healthy',
-    error: svc.serviceKey === 'postgres-backup' ? 'Connection refused' : undefined,
+    status: svc.serviceKey === 'api-gateway' ? 'unhealthy' : 'healthy',
+    error: svc.serviceKey === 'api-gateway' ? 'Connection refused' : undefined,
   });
 
   const manager = new InfrastructureManager(adapter, local, mockProber);
-
-  await assert.rejects(async () => {
-    await manager.ensureInfrastructure({
-      dbType: 'postgresql',
-      timeoutMs: 1500,
-      silent: true,
+  const prevEngine = process.env.ENGINE;
+  process.env.ENGINE = 'docker';
+  try {
+    await assert.rejects(async () => {
+      await manager.ensureInfrastructure({
+        dbType: 'postgresql',
+        timeoutMs: 1500,
+        silent: true,
+      });
+    }, (err) => {
+      assert.ok(err instanceof InfrastructureTimeoutError);
+      assert.equal(err.code, 'INFRASTRUCTURE_TIMEOUT');
+      assert.ok(err.failedServices.some((s) => s.serviceKey === 'api-gateway'));
+      return true;
     });
-  }, (err) => {
-    assert.ok(err instanceof InfrastructureTimeoutError);
-    assert.equal(err.code, 'INFRASTRUCTURE_TIMEOUT');
-    assert.ok(err.failedServices.some((s) => s.serviceKey === 'postgres-backup'));
-    return true;
-  });
+  } finally {
+    if (prevEngine !== undefined) process.env.ENGINE = prevEngine;
+    else delete process.env.ENGINE;
+  }
 });
 
 test('12. Concurrent ensureInfrastructure calls share the active startup promise', async () => {
@@ -248,13 +261,19 @@ test('12. Concurrent ensureInfrastructure calls share the active startup promise
   };
 
   const manager = new InfrastructureManager(adapter, local, mockProber);
-
-  // Invoke concurrently
-  await Promise.all([
-    manager.ensureInfrastructure({ silent: true, timeoutMs: 5000 }),
-    manager.ensureInfrastructure({ silent: true, timeoutMs: 5000 }),
-    manager.ensureInfrastructure({ silent: true, timeoutMs: 5000 }),
-  ]);
+  const prevEngine = process.env.ENGINE;
+  process.env.ENGINE = 'docker';
+  try {
+    // Invoke concurrently
+    await Promise.all([
+      manager.ensureInfrastructure({ silent: true, timeoutMs: 5000 }),
+      manager.ensureInfrastructure({ silent: true, timeoutMs: 5000 }),
+      manager.ensureInfrastructure({ silent: true, timeoutMs: 5000 }),
+    ]);
+  } finally {
+    if (prevEngine !== undefined) process.env.ENGINE = prevEngine;
+    else delete process.env.ENGINE;
+  }
 
   // adapter.up should only be executed once due to in-flight promise sharing
   assert.equal(upCallCount, 1);
@@ -272,7 +291,14 @@ test('13. stop() executes docker compose stop and never deletes backup directory
   const backupDir = adapter.getBackupDirectory();
   assert.ok(fs.existsSync(backupDir));
 
-  await manager.stop();
+  const prevEngine = process.env.ENGINE;
+  process.env.ENGINE = 'docker';
+  try {
+    await manager.stop();
+  } finally {
+    if (prevEngine !== undefined) process.env.ENGINE = prevEngine;
+    else delete process.env.ENGINE;
+  }
 
   const stopCalls = runner.calls.filter((c) => c.args.includes('stop'));
   assert.ok(stopCalls.length > 0);
@@ -290,37 +316,45 @@ test('14. status() returns structured status without starting containers', async
   const adapter = new DockerComposeAdapter(runner);
   const manager = new InfrastructureManager(adapter);
 
-  const status = await manager.status();
+  const prevEngine = process.env.ENGINE;
+  process.env.ENGINE = 'docker';
+  let status;
+  try {
+    status = await manager.status();
+  } finally {
+    if (prevEngine !== undefined) process.env.ENGINE = prevEngine;
+    else delete process.env.ENGINE;
+  }
 
   assert.equal(status.engine, 'docker');
   assert.equal(status.dockerAvailable, true);
   assert.equal(status.daemonRunning, true);
   assert.equal(status.composeAvailable, true);
   assert.ok(Array.isArray(status.services));
-  assert.ok(status.services.length >= 7);
+  assert.ok(status.services.length >= 1);
 
   // Verify up was never called
   const upCalls = runner.calls.filter((c) => c.args.includes('up'));
   assert.equal(upCalls.length, 0);
 });
 
-test('15. Per-database required services map correctly', () => {
+test('15. Required services resolve to api-gateway by default or explicit override', () => {
   const manager = new InfrastructureManager();
 
   const pgServices = manager.resolveRequiredServiceKeys({ dbType: 'postgresql' });
-  assert.deepEqual(pgServices, ['redis', 'api-gateway', 'backup-orchestrator', 'postgres-backup']);
+  assert.deepEqual(pgServices, ['api-gateway']);
 
   const mysqlServices = manager.resolveRequiredServiceKeys({ dbType: 'mysql' });
-  assert.deepEqual(mysqlServices, ['redis', 'api-gateway', 'backup-orchestrator', 'mysql-backup']);
+  assert.deepEqual(mysqlServices, ['api-gateway']);
 
   const mongoServices = manager.resolveRequiredServiceKeys({ dbType: 'mongodb' });
-  assert.deepEqual(mongoServices, ['redis', 'api-gateway', 'backup-orchestrator', 'mongodb-backup']);
+  assert.deepEqual(mongoServices, ['api-gateway']);
 
   const sqliteServices = manager.resolveRequiredServiceKeys({ dbType: 'sqlite' });
-  assert.deepEqual(sqliteServices, ['redis', 'api-gateway', 'backup-orchestrator', 'sqlite-backup']);
+  assert.deepEqual(sqliteServices, ['api-gateway']);
 
-  const customServices = manager.resolveRequiredServiceKeys({ requiredServices: ['redis'] });
-  assert.deepEqual(customServices, ['redis']);
+  const customServices = manager.resolveRequiredServiceKeys({ requiredServices: ['api-gateway'] });
+  assert.deepEqual(customServices, ['api-gateway']);
 });
 
 test('16. Process runner enforces shell: false and captures stdout/stderr', async () => {
@@ -337,7 +371,7 @@ const { Command } = require('commander');
 const { withMockedModules, clearModule } = require('../helpers/mock-require');
 const { createNoopLogger, createOraMock, createAxiosMock, createProcessExitInterceptor } = require('../helpers/mocks');
 
-test('17. connect command calls ensureInfrastructure({ dbType })', async () => {
+test('17. connect command runs standalone without calling ensureInfrastructure', async () => {
   const infraCalls = [];
   const fakeInfra = {
     ensureInfrastructure: async (opts) => {
@@ -372,8 +406,7 @@ test('17. connect command calls ensureInfrastructure({ dbType })', async () => {
     exit.restore();
   }
 
-  assert.equal(infraCalls.length, 1);
-  assert.equal(infraCalls[0].dbType, 'postgresql');
+  assert.equal(infraCalls.length, 0);
 });
 
 test('18. backup command calls ensureInfrastructure({ dbType })', async () => {

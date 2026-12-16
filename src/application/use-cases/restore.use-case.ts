@@ -174,7 +174,7 @@ export class RestoreUseCase {
 
           if (typeof (storageProvider as any).downloadStream === 'function') {
             const sourceStream: Readable = await (storageProvider as any).downloadStream(remotePath);
-            let currentStream: Readable = sourceStream;
+            const streamStages: NodeJS.ReadWriteStream[] = [];
 
             const isEncrypted =
               backupRecord?.encrypted ||
@@ -195,7 +195,7 @@ export class RestoreUseCase {
               const tag = Buffer.from(encMeta.tag || backupRecord?.encryptionTag || '', 'base64');
               const decipher = createDecipheriv('aes-256-gcm', Buffer.from(decKey, 'hex'), iv);
               decipher.setAuthTag(tag);
-              currentStream = currentStream.pipe(decipher);
+              streamStages.push(decipher);
             }
 
             let computedChecksum: string | null = null;
@@ -211,22 +211,35 @@ export class RestoreUseCase {
                   cb();
                 },
               });
-              currentStream = currentStream.pipe(checksumPass);
+              streamStages.push(checksumPass);
             }
 
-            const isGz = remotePath.endsWith('.gz') || remotePath.endsWith('.gz.enc');
+            const isGz =
+              backupRecord?.compressionType === 'gzip' ||
+              backupRecord?.metadata?.compression === 'gzip' ||
+              remotePath.endsWith('.gz') ||
+              remotePath.endsWith('.gz.enc');
             if (isGz) {
-              currentStream = currentStream.pipe(createGunzip());
+              streamStages.push(createGunzip());
             }
 
             const finalName = path.basename(remotePath).replace(/\.enc$/, '').replace(/\.gz$/, '');
             const streamedPath = path.join(os.tmpdir(), `db-backup-streamed-${Date.now()}-${finalName || 'restore.sql'}`);
             tempFilesToClean.push(streamedPath);
 
-            await pipeline(currentStream, createWriteStream(streamedPath));
+            await (pipeline as any)(sourceStream, ...streamStages, createWriteStream(streamedPath));
 
             if (computedChecksum && backupRecord?.checksum && computedChecksum !== backupRecord.checksum) {
               throw new ChecksumMismatchError(backupRecord.checksum, computedChecksum);
+            }
+
+            if (!isGz && this.compressionService.isCompressed(streamedPath)) {
+              const decompressedPath = `${streamedPath}.decompressed`;
+              tempFilesToClean.push(decompressedPath);
+              await this.compressionService.decompressFile(streamedPath, decompressedPath);
+              workingFilePath = decompressedPath;
+            } else {
+              workingFilePath = streamedPath;
             }
 
             if (input.dryRun) {
@@ -238,7 +251,6 @@ export class RestoreUseCase {
               };
             }
 
-            workingFilePath = streamedPath;
             // Skip duplicate file-based decrypt/checksum/decompress steps below
             const activeDbConfig = this.configStore.get('database');
             if (!activeDbConfig) {

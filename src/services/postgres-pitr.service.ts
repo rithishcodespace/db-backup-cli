@@ -86,6 +86,15 @@ export class PostgresPitrService {
     if (storageName) {
       const storage = await metadataClient.getStorage(storageName);
       if (!storage) {
+        if (storageName === 'local') {
+          const provider = new LocalStorageProvider({
+            type: 'local',
+            bucket: '',
+            basePath: './backups',
+          });
+          await provider.initialize();
+          return { provider, name: 'local', type: 'local' };
+        }
         throw new Error(`Storage location "${storageName}" not found`);
       }
       const storageConfig = (storage.config as any) || {};

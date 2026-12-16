@@ -1,4 +1,5 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { Upload } from '@aws-sdk/lib-storage';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { createReadStream, createWriteStream } from 'fs'; // read and writes gradually to avoid loading entire file into memory
 import { StorageProvider, StorageConfig } from './base';
@@ -55,22 +56,25 @@ export class S3StorageProvider implements StorageProvider {
   }
 
   async uploadStream(stream: Readable, remotePath: string): Promise<any> {
-    const command = new PutObjectCommand({
+    const upload = new Upload({
+      client: this.client,
+      params: {
         Bucket: this.bucket,
         Key: remotePath,
         Body: stream,
+      },
     });
-    
-    const result = await this.client.send(command);
+
+    const result: any = await upload.done();
     log.info('Stream uploaded to S3', { key: remotePath, bucket: this.bucket });
-    
+
     return {
-        bucket: this.bucket,
-        key: remotePath,
-        etag: result.ETag,
-        versionId: result.VersionId,
+      bucket: this.bucket,
+      key: remotePath,
+      etag: result?.ETag,
+      versionId: result?.VersionId,
     };
-}
+  }
 
   async upload(localPath: string, remotePath: string): Promise<any> {
     const fileStream = createReadStream(localPath);

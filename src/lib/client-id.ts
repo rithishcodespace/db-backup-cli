@@ -38,11 +38,12 @@ export class ClientIdManager {
         if (fs.existsSync(CONFIG_FILE)) {
             try {
                 const data = fs.readFileSync(CONFIG_FILE, 'utf-8');
-                this.config = JSON.parse(data);
+                const parsed = JSON.parse(data);
+                this.config = parsed;
                 
-                // Validate config has clientId
+                // Validate config has clientId without wiping existing app config fields
                 if (!this.config?.clientId) {
-                    this.createNewConfig();
+                    this.createNewConfig(parsed && typeof parsed === 'object' ? parsed : {});
                 }
             } catch (error) {
                 // Config file is corrupted, create new one
@@ -53,12 +54,13 @@ export class ClientIdManager {
         }
     }
 
-    private createNewConfig(): void {
+    private createNewConfig(existing: Record<string, any> = {}): void {
         const clientId = uuidv4();
         
         this.config = {
+            ...existing,
             clientId: clientId,
-            createdAt: new Date().toISOString(),
+            createdAt: existing.createdAt || new Date().toISOString(),
             lastUpdated: new Date().toISOString()
         };
         
@@ -67,9 +69,22 @@ export class ClientIdManager {
 
     private saveConfig(): void {
         if (!this.config) return;
-        
+
+        let existingOnDisk: Record<string, any> = {};
+        if (fs.existsSync(CONFIG_FILE)) {
+            try {
+                const parsed = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf-8'));
+                if (parsed && typeof parsed === 'object') {
+                    existingOnDisk = parsed;
+                }
+            } catch {
+                // Ignore corrupt existing file when saving
+            }
+        }
+
         this.config.lastUpdated = new Date().toISOString();
-        fs.writeFileSync(CONFIG_FILE, JSON.stringify(this.config, null, 2), { mode: 0o600 });
+        const merged = { ...existingOnDisk, ...this.config };
+        fs.writeFileSync(CONFIG_FILE, JSON.stringify(merged, null, 2), { mode: 0o600 });
     }
 
     public getClientId(): string {

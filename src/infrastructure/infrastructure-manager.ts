@@ -29,52 +29,11 @@ export interface ServiceDefinition {
 }
 
 export const KNOWN_SERVICES: Record<string, ServiceDefinition> = {
-  redis: {
-    name: 'Redis',
-    serviceKey: 'redis',
-    port: 6379,
-    isHttp: false,
-  },
   'api-gateway': {
-    name: 'API Gateway',
+    name: 'DBVault Daemon (dbvault serve)',
     serviceKey: 'api-gateway',
     port: 3000,
     healthUrl: 'http://localhost:3000/health',
-    isHttp: true,
-  },
-  'backup-orchestrator': {
-    name: 'Backup Orchestrator',
-    serviceKey: 'backup-orchestrator',
-    port: 3001,
-    healthUrl: 'http://localhost:3001/health',
-    isHttp: true,
-  },
-  'postgres-backup': {
-    name: 'PostgreSQL Worker',
-    serviceKey: 'postgres-backup',
-    port: 3010,
-    healthUrl: 'http://localhost:3010/health',
-    isHttp: true,
-  },
-  'mysql-backup': {
-    name: 'MySQL Worker',
-    serviceKey: 'mysql-backup',
-    port: 3011,
-    healthUrl: 'http://localhost:3011/health',
-    isHttp: true,
-  },
-  'mongodb-backup': {
-    name: 'MongoDB Worker',
-    serviceKey: 'mongodb-backup',
-    port: 3012,
-    healthUrl: 'http://localhost:3012/health',
-    isHttp: true,
-  },
-  'sqlite-backup': {
-    name: 'SQLite Worker',
-    serviceKey: 'sqlite-backup',
-    port: 3013,
-    healthUrl: 'http://localhost:3013/health',
     isHttp: true,
   },
 };
@@ -90,10 +49,10 @@ export class InfrastructureManager {
 
   /**
    * Resolves the configured execution engine.
-   * Priority: process.env.ENGINE -> config.get('engine') -> 'docker'
+   * Priority: process.env.ENGINE -> config.get('engine') -> 'local'
    */
   getEngine(): EngineType {
-    const rawEngine = (process.env.ENGINE || config.get('engine') || 'docker').toLowerCase().trim();
+    const rawEngine = (process.env.ENGINE || config.get('engine') || 'local').toLowerCase().trim();
 
     if (rawEngine === 'docker') {
       return 'docker';
@@ -106,38 +65,14 @@ export class InfrastructureManager {
   }
 
   /**
-   * Maps a database type (or explicit list) to the required Compose service keys.
+   * Maps a database type (or explicit list) to the required service keys.
    */
   resolveRequiredServiceKeys(options: EnsureInfrastructureOptions = {}): string[] {
     if (options.requiredServices && options.requiredServices.length > 0) {
       return options.requiredServices;
     }
 
-    // Default core dependencies
-    const services = ['redis', 'api-gateway', 'backup-orchestrator'];
-
-    const dbType = options.dbType?.toLowerCase().trim();
-    if (dbType) {
-      switch (dbType) {
-        case 'postgresql':
-        case 'postgres':
-          services.push('postgres-backup');
-          break;
-        case 'mysql':
-        case 'mariadb':
-          services.push('mysql-backup');
-          break;
-        case 'mongodb':
-        case 'mongo':
-          services.push('mongodb-backup');
-          break;
-        case 'sqlite':
-          services.push('sqlite-backup');
-          break;
-      }
-    }
-
-    return services;
+    return ['api-gateway'];
   }
 
   /**
