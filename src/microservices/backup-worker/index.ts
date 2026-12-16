@@ -9,7 +9,6 @@ import {
     createNotificationQueue
 } from '../../lib/queue-manager';
 import { Job } from 'bullmq';
-import axios from 'axios';
 import { IncomingWebhook } from '@slack/webhook';
 import nodemailer from 'nodemailer';
 import { metadataClient } from '../../lib/metadata-client';
@@ -18,23 +17,9 @@ import { createModuleLogger } from '../../logger';
 import { S3StorageProvider } from '../storage-service/providers/s3';
 import { LocalStorageProvider } from '../storage-service/providers/local';
 import { handleRestoreJob } from './restore.worker';
+import { executeInProcessBackup } from '../../infrastructure/database/in-process-executor';
 
 const log = createModuleLogger('backup-worker');
-
-const serviceRegistry: Record<string, string> = {
-    postgresql: process.env.POSTGRES_SERVICE_URL || 'http://localhost:3010',
-    mysql: process.env.MYSQL_SERVICE_URL || 'http://localhost:3011',
-    mongodb: process.env.MONGODB_SERVICE_URL || 'http://localhost:3012',
-    sqlite: process.env.SQLITE_SERVICE_URL || 'http://localhost:3013'
-};
-
-function getServiceUrl(dbType: string): string {
-    const url = serviceRegistry[dbType];
-    if (!url) {
-        throw new Error(`Unsupported database type: ${dbType}`);
-    }
-    return url;
-}
 
 async function createLog(backupJobId: string, level: string, message: string, details?: string) {
     try {
@@ -66,28 +51,15 @@ export async function handleBackupJob(job: Job) {
         });
         await createLog(backupId, 'INFO', `Database job status updated to RUNNING`);
         
-        const serviceUrl = getServiceUrl(dbConfig.type);
-        
         await job.updateProgress(30);
-        await createLog(backupId, 'INFO', `Connecting to ${dbConfig.type} backup microservice at ${serviceUrl}/backup`);
-        
-        // Small delay to allow dashboard active queue polling to catch streaming state
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        await createLog(backupId, 'INFO', `Executing in-process ${dbConfig.type} backup pipeline`);
 
-        const response = await axios.post(`${serviceUrl}/backup`, {
-            dbConfig,
-            backupType,
-            options: {
-                ...options,
-                backupId
-            }
-        }, {
-            timeout: 3600000
+        const result = await executeInProcessBackup(dbConfig, backupType, {
+            ...options,
+            backupId,
         });
-        
+
         await job.updateProgress(80);
-        
-        const result = response.data;
         
         if (result.success) {
             await metadataClient.updateJob(backupId, {
@@ -156,18 +128,8 @@ export async function handleBackupJob(job: Job) {
         }
         
     } catch (error) {
-        let errorMessage = error instanceof Error ? error.message : String(error);
-        let errorDetails: string | undefined = undefined;
-
-        if (axios.isAxiosError(error) && error.response) {
-            const resData = error.response.data;
-            if (resData && typeof resData === 'object') {
-                errorMessage = resData.error || resData.message || errorMessage;
-                errorDetails = JSON.stringify(resData);
-            } else if (typeof resData === 'string') {
-                errorDetails = resData;
-            }
-        }
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const errorDetails: string | undefined = error instanceof Error ? error.stack : undefined;
         
         log.error('Backup job failed', { backupId, error: errorMessage });
         await createLog(backupId, 'ERROR', `Backup job failed: ${errorMessage}`, errorDetails);

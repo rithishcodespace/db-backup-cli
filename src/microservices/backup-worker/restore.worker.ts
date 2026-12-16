@@ -1,5 +1,4 @@
 import { Job } from 'bullmq';
-import axios from 'axios';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -9,23 +8,9 @@ import { S3StorageProvider } from '../storage-service/providers/s3';
 import { AES256CryptoService } from '../../infrastructure/crypto/aes256-crypto.service';
 import { GzipCompressionService } from '../../infrastructure/compression/gzip-compression.service';
 import { resolveContainerStoragePath } from '../shared/utils/service-utils';
+import { executeInProcessRestore } from '../../infrastructure/database/in-process-executor';
 
 const log = createModuleLogger('restore-worker');
-
-const serviceRegistry: Record<string, string> = {
-  postgresql: process.env.POSTGRES_SERVICE_URL || 'http://localhost:3010',
-  mysql: process.env.MYSQL_SERVICE_URL || 'http://localhost:3011',
-  mongodb: process.env.MONGODB_SERVICE_URL || 'http://localhost:3012',
-  sqlite: process.env.SQLITE_SERVICE_URL || 'http://localhost:3013',
-};
-
-function getServiceUrl(dbType: string): string {
-  const url = serviceRegistry[dbType];
-  if (!url) {
-    throw new Error(`Unsupported database type: ${dbType}`);
-  }
-  return url;
-}
 
 const cryptoService = new AES256CryptoService();
 const compressionService = new GzipCompressionService();
@@ -180,28 +165,17 @@ export async function handleRestoreJob(job: Job): Promise<{ success: boolean; re
 
     await job.updateProgress(50);
 
-    // 6. Dispatch restore to database-specific microservice
-    const serviceUrl = getServiceUrl(dbConfig.type);
-    log.info(`Dispatching restore to ${dbConfig.type} service at ${serviceUrl}/restore`);
+    // 6. Execute restore in-process via unified database executor
+    log.info(`Executing in-process ${dbConfig.type} restore`);
     await metadataClient.addLog(backupId || restoreId, {
       level: 'INFO',
-      message: `Executing database restore via ${dbConfig.type} worker service`,
+      message: `Executing in-process ${dbConfig.type} database restore`,
     });
 
-    const response = await axios.post(
-      `${serviceUrl}/restore`,
-      {
-        dbConfig,
-        backupFilePath: workingFilePath,
-        options,
-      },
-      {
-        timeout: 3600000, // 1 hour timeout for large restores
-      }
-    );
+    const restoreResult = await executeInProcessRestore(dbConfig, workingFilePath, options);
 
-    if (!response.data || !response.data.success) {
-      throw new Error(response.data?.error || `${dbConfig.type} restore execution failed`);
+    if (!restoreResult || !restoreResult.success) {
+      throw new Error(restoreResult?.message || `${dbConfig.type} restore execution failed`);
     }
 
     const duration = (Date.now() - startTime) / 1000;

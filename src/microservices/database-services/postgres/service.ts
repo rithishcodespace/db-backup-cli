@@ -78,7 +78,7 @@ app.post('/restore', async (req, res) => {
     }
 });
 
-async function performRestore(
+export async function performRestore(
     dbConfig: DatabaseConfig,
     backupFilePath: string,
     options: any = {}
@@ -160,7 +160,7 @@ async function performRestore(
     };
 }
 
-async function performBackup(
+export async function performBackup(
     backupId: string,
     dbConfig: DatabaseConfig,
     backupType: string,
@@ -454,8 +454,10 @@ async function performBackup(
     }
 }
 
-app.listen(SERVICE_PORT, () => {
-    log.info(`${SERVICE_NAME} listening on port ${SERVICE_PORT}`);
-});
+if (require.main === module) {
+    app.listen(SERVICE_PORT, () => {
+        log.info(`${SERVICE_NAME} listening on port ${SERVICE_PORT}`);
+    });
+}
 
 export default app;

@@ -17,6 +17,7 @@ import { IncrementalBackupMetadata, BackupChain, BackupResult } from './types';
 import { createHash } from 'crypto';
 import { resolveDatabaseHost } from '../../shared/utils/service-utils';
 import { cryptoService } from '../../../infrastructure/crypto/aes256-crypto.service';
+import { metadataClient } from '../../../lib/metadata-client';
 
 const log = createModuleLogger('mysql-backup-manager');
 
@@ -977,6 +978,37 @@ export class MySQLIncrementalBackupManager {
     }
 
     private async saveMetadata(metadata: any): Promise<void> {
+        try {
+            const payload = {
+                baseBackupId: metadata.baseBackupId || null,
+                parentBackupId: metadata.parentBackupId || null,
+                backupLevel: metadata.backupLevel ?? 0,
+                binlogFile: metadata.startBinlogFile || metadata.endBinlogFile || null,
+                binlogPosition: metadata.startBinlogPosition ?? metadata.endBinlogPosition ?? null,
+                checksum: metadata.checksum || null,
+                encrypted: Boolean(metadata.encrypted),
+                metadata,
+            };
+            const existing = await metadataClient.getJob(metadata.id).catch(() => null);
+            if (existing) {
+                await metadataClient.updateJob(metadata.id, payload);
+            } else {
+                await metadataClient.createJob({
+                    id: metadata.id,
+                    dbType: 'mysql',
+                    dbName: metadata.database || 'unknown',
+                    backupType: metadata.type || 'full',
+                    status: metadata.status || 'success',
+                    fileName: metadata.file || null,
+                    fileSize: metadata.size || null,
+                    ...payload,
+                });
+            }
+            return;
+        } catch (err) {
+            log.debug('Metadata service unavailable for MySQL chain save, falling back to local file', { error: (err as Error).message });
+        }
+
         await this.fileLock.acquire();
         try {
             let allMetadata: any[] = [];
@@ -998,6 +1030,37 @@ export class MySQLIncrementalBackupManager {
     }
 
     private async listMetadata(): Promise<any[]> {
+        try {
+            const res = await metadataClient.listJobs({ dbType: 'mysql', take: 500 });
+            if (res?.jobs && Array.isArray(res.jobs)) {
+                return res.jobs
+                    .map((job: any) => {
+                        const m = job.metadata || {};
+                        return {
+                            id: job.id,
+                            type: m.type || job.backupType || 'full',
+                            database: m.database || job.dbName,
+                            baseBackupId: job.baseBackupId || m.baseBackupId || job.id,
+                            parentBackupId: job.parentBackupId || m.parentBackupId || null,
+                            backupLevel: job.backupLevel ?? m.backupLevel ?? 0,
+                            startBinlogFile: m.startBinlogFile || job.binlogFile || '',
+                            startBinlogPosition: m.startBinlogPosition ?? job.binlogPosition ?? 0,
+                            endBinlogFile: m.endBinlogFile || job.binlogFile || '',
+                            endBinlogPosition: m.endBinlogPosition ?? job.binlogPosition ?? 0,
+                            timestamp: m.timestamp || job.startedAt,
+                            file: m.file || job.fileName || '',
+                            size: m.size || job.fileSize || 0,
+                            checksum: job.checksum || m.checksum || '',
+                            encrypted: Boolean(job.encrypted),
+                            status: job.status || m.status || 'success',
+                        };
+                    })
+                    .filter((m: any) => m.file || m.startBinlogFile);
+            }
+        } catch (err) {
+            log.debug('Metadata service unavailable for MySQL chain list, falling back to local file', { error: (err as Error).message });
+        }
+
         if (!existsSync(this.metadataFile)) {
             return [];
         }
