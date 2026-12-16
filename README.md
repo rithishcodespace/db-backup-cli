@@ -7,7 +7,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-%3E%3D%2018.0.0-43853D?style=for-the-badge&logo=node.js&logoColor=white)](https://nodejs.org)
 [![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Docker](https://img.shields.io/badge/Docker-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://hub.docker.com/r/rithish2006/dbvault)
-[![Tests](https://img.shields.io/badge/Tests-120%20Passed-success?style=for-the-badge&logo=checkmarx&logoColor=white)](https://github.com/rithishcodespace/db-backup-cli)
+[![Tests](https://img.shields.io/badge/Tests-108%20Passed-success?style=for-the-badge&logo=checkmarx&logoColor=white)](https://github.com/rithishcodespace/db-backup-cli)
 
 **A production-grade, modular monolith database disaster recovery and automated backup platform.**  
 Featuring in-process `stream.pipeline` execution, Point-In-Time Recovery (PITR), `node-cron` scheduling, multi-cloud storage (AWS S3 / S3-compatible & Local), AES-256-GCM encryption, OpenAPI 3.0 specifications, and an optional real-time companion web dashboard.
@@ -275,7 +275,7 @@ dbvault notification email test
 dbvault schedule --cron "0 2 * * *" --name "daily-production-backup" --storage s3 --retention 30 --notify slack,email
 
 # Inspect all active automated backup schedules
-dbvault schedule:list
+dbvault schedule --list
 ```
 
 ### Stage 6: Telemetry, Logs & Monitoring
@@ -316,7 +316,7 @@ DBVault executes backup operations using a Unix-pipe streaming architecture with
 | **2** | **In-Flight Compression** | Native Gzip compression stream directly piped in memory | Optimal bandwidth & storage footprint |
 | **3** | **AES-256-GCM Encryption** | Bank-grade authenticated symmetric cipher | Dynamic IV + 128-bit authentication tag |
 | **4** | **Cloud & Local Storage** | Multipart chunked streaming upload to AWS S3 or Local Vault | Zero residual unencrypted temp files |
-| **5** | **Atomic Metadata Store** | Dedicated SQLite WAL metadata service via Prisma (`:3005`) | Bit-for-bit SHA-256 checksum recorded |
+| **5** | **Atomic Metadata Store** | Direct SQLite WAL persistence via Prisma (`~/.db-backup/backup-meta.db`) | Bit-for-bit SHA-256 checksum recorded |
 | **6** | **Disaster Recovery** | SHA-256 validation ➔ authenticated decryption ➔ stream apply | Bit-for-bit verified restoration |
 
 ---
@@ -451,6 +451,7 @@ Manage local and cloud storage repositories.
     - `-b, --bucket <bucket>` *(for S3)*
     - `-r, --region <region>` *(for S3)*
     - `--access-key <key>`, `--secret-key <key>`, `--prefix <prefix>`
+    - `--endpoint <url>`, `--force-path-style` *(for S3-compatible providers: MinIO, R2, B2)*
   - `list` — List configured storage locations.
   - `show <name>` — Inspect details of a specific storage location.
   - `set-default <name>` — Set designated default storage location.
@@ -489,10 +490,10 @@ Create recurring backup cron schedules managed by the background scheduler daemo
 dbvault schedule --cron "0 2 * * *" --name "nightly-backup" --storage s3 --notify slack,email
 ```
 
-### 12. `dbvault schedule:list`
+### 12. `dbvault schedule --list`
 List all active automated backup cron schedules, including next run projections and notification statuses.
 ```bash
-dbvault schedule:list
+dbvault schedule --list
 ```
 
 ### 13. `dbvault notification`
@@ -554,21 +555,21 @@ dbvault pitr restore --time "2026-09-09T09:30:00Z" --target "/var/lib/postgresql
 
 ## 📑 OpenAPI & Swagger Documentation
 
-The API Gateway hosts interactive **Swagger UI** documentation and raw OpenAPI 3.0 JSON specifications covering all microservice endpoints:
+The `dbvault serve` daemon hosts interactive **Swagger UI** documentation and raw OpenAPI 3.0 JSON specifications covering all API endpoints:
 
 * **Interactive Swagger UI**: [http://localhost:3000/api-docs](http://localhost:3000/api-docs)
 * **OpenAPI 3.0 Spec (JSON)**: [http://localhost:3000/api-docs/json](http://localhost:3000/api-docs/json)
 
 | Method | HTTP Endpoint | Description |
 | :---: | :--- | :--- |
-| `POST` | `/api/backup` | Trigger an asynchronous database backup job |
+| `POST` | `/api/backup` | Trigger a database backup job |
 | `GET` | `/api/backup/:id/status` | Poll real-time backup job status, progress, and logs |
 | `POST` | `/api/restore` | Trigger an atomic disaster recovery restoration workflow |
-| `GET` | `/api/dashboard/stats` | Retrieve 24h reliability metrics, queue load, and success rates |
-| `GET` | `/api/dashboard/logs` | Stream worker execution logs with severity filtering |
+| `GET` | `/api/dashboard/stats` | Retrieve 24h reliability metrics, active jobs, and success rates |
+| `GET` | `/api/dashboard/logs` | Stream daemon and backup pipeline logs with severity filtering |
 | `POST` | `/api/storage/upload` | Upload local backup artifact to configured cloud storage |
 | `POST` | `/api/notifications/test` | Dispatch test alert verification to Slack or SMTP Email |
-| `GET` | `/health` | Ingress gateway and subsystem health probe |
+| `GET` | `/health` | Daemon and SQLite metadata health probe |
 
 ---
 
@@ -605,7 +606,9 @@ docker compose down
 * **Zero Credential Leaks**: Custom Winston logging pipeline automatically scrubs passwords, API keys, S3 secrets, and connection URIs from stdout and log files.
 * **Deterministic Cryptography**: Unique Initialization Vectors (IVs) and 128-bit authentication tags generated per backup to safeguard against ciphertext tampering.
 * **Bit-for-Bit Validation**: Mandatory SHA-256 integrity verification before any database restore is executed.
-* **Extensive Test Coverage**: 120 deterministic unit tests covering core domain use cases, database adapters, security redaction, and CLI presentation commands.
+* **Optional Passphrase-Protected Keystore**: Set `DBVAULT_MASTER_PASSPHRASE` to derive the AES-256-GCM master key via `scrypt` without storing `master.key` on disk.
+* **Authenticated & Rate-Limited Daemon**: All mutating `/api/dashboard/*`, `/api/metadata/*`, and `/api/system/*` endpoints require `authMiddleware` and `RateLimiterMemory`.
+* **Extensive Test Coverage**: 108 unit tests covering core domain use cases, database adapters, security redaction, and CLI commands.
 
 ---
 
