@@ -121,9 +121,16 @@ test('RestoreUseCase gateway dispatch resolves stored key from keyManager when -
   const mockKeyManager = { getKey: (id) => (id === 'bk-enc-3' ? { key: storedKey } : null) };
   const useCase = new RestoreUseCase(mockConfig, mockRepo, {}, {}, {}, mockKeyManager, mockHttp, 'http://localhost:3000');
 
-  const res = await useCase.execute({ backupId: 'bk-enc-3', dryRun: false });
-  assert.equal(res.success, true);
-  assert.equal(postedBody.options.key, storedKey);
+  const prevMode = process.env.EXECUTION_MODE;
+  process.env.EXECUTION_MODE = 'gateway';
+  try {
+    const res = await useCase.execute({ backupId: 'bk-enc-3', dryRun: false });
+    assert.equal(res.success, true);
+    assert.equal(postedBody.options.key, storedKey);
+  } finally {
+    if (prevMode === undefined) delete process.env.EXECUTION_MODE;
+    else process.env.EXECUTION_MODE = prevMode;
+  }
 });
 
 test('showHelp documents --database instead of invalid --db flag for connect', () => {

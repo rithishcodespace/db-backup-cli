@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { execFileSync } from 'child_process';
 import { config } from '../config';
 import { metadataClient } from '../lib/metadata-client';
 import { keyManager } from '../lib/key-manager';
@@ -341,56 +342,82 @@ export function registerDoctorCommand(program: Command): void {
           }
         });
       } else {
-        // ENGINE = local
-        console.log(`\n${chalk.bold.white('Local Engine (PM2)')}`);
+        // ENGINE = local (Standalone Modular Monolith)
+        console.log(`\n${chalk.bold.white('Execution Mode')}`);
         console.log(chalk.dim('─'.repeat(45)));
-        console.log(`  ${chalk.green('✓')} ${'Execution engine'.padEnd(22)} ${chalk.green('local (PM2)')}`);
+        console.log(`  ${chalk.green('✓')} ${'Execution engine'.padEnd(22)} ${chalk.green('Standalone (in-process)')}`);
+      }
+
+      // ==================== 2b. LOCAL DB CLIENT TOOLS ====================
+      console.log(`\n${chalk.bold.white('Database Client Tools')}`);
+      console.log(chalk.dim('─'.repeat(45)));
+      const dbTools = [
+        { label: 'PostgreSQL (pg_dump)', bin: 'pg_dump' },
+        { label: 'MySQL (mysqldump)', bin: 'mysqldump' },
+        { label: 'MongoDB (mongodump)', bin: 'mongodump' },
+        { label: 'SQLite (sqlite3)', bin: 'sqlite3' },
+      ];
+      const locator = process.platform === 'win32' ? 'where' : 'which';
+      for (const tool of dbTools) {
+        let found = false;
+        let toolPath = '';
+        try {
+          toolPath = execFileSync(locator, [tool.bin], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split(/\r?\n/)[0] || '';
+          found = Boolean(toolPath);
+        } catch {
+          found = false;
+        }
+        const icon = found ? chalk.green('✓') : chalk.dim('ℹ');
+        const msg = found ? chalk.green(`Available (${toolPath})`) : chalk.dim('Not found in PATH');
+        console.log(`  ${icon} ${tool.label.padEnd(22)} ${msg}`);
       }
 
       // ==================== 3. INFRASTRUCTURE SERVICES ====================
-      console.log(`\n${chalk.bold.white('Infrastructure')}`);
-      console.log(chalk.dim('─'.repeat(45)));
+      if (engine === 'docker') {
+        console.log(`\n${chalk.bold.white('Infrastructure')}`);
+        console.log(chalk.dim('─'.repeat(45)));
 
-      const serviceItems: DiagnosticItem[] = [];
-      let anyServiceOffline = false;
+        const serviceItems: DiagnosticItem[] = [];
+        let anyServiceOffline = false;
 
-      if (!status.dockerAvailable || !status.daemonRunning) {
-        console.log(
-          `  ${chalk.dim('ℹ')} ${'Background Services'.padEnd(22)} ${chalk.dim('Offline (Docker container runtime unavailable)')}`
-        );
-        console.log(chalk.dim(`     → Start Docker and run "dbvault start" to launch background services.`));
-        suggestions.push('Start required services with `dbvault start` (or `dbvault infra start`).');
-      } else {
-        status.services.forEach((svc) => {
-          const isHealthy = svc.status === 'healthy';
-          if (!isHealthy) {
-            hasProblems = true;
-            anyServiceOffline = true;
-          }
-
-          const portStr = svc.port ? ` (port ${svc.port})` : '';
-          const statusStr = isHealthy
-            ? 'Healthy'
-            : svc.error
-              ? `Unhealthy - ${sanitizeErrorMessage(svc.error)}`
-              : 'Offline';
-
-          serviceItems.push({
-            name: svc.name,
-            status: `${statusStr}${portStr}`,
-            success: isHealthy,
-            hint: isHealthy ? undefined : `Run "dbvault start" (or "dbvault infra start") to start ${svc.name}.`,
-          });
-        });
-
-        serviceItems.forEach((item) => {
-          const icon = item.success ? chalk.green('✓') : chalk.red('✗');
-          const text = item.success ? chalk.green(item.status) : chalk.red(item.status);
-          console.log(`  ${icon} ${item.name.padEnd(22)} ${text}`);
-        });
-
-        if (anyServiceOffline) {
+        if (!status.dockerAvailable || !status.daemonRunning) {
+          console.log(
+            `  ${chalk.dim('ℹ')} ${'Background Services'.padEnd(22)} ${chalk.dim('Offline (Docker container runtime unavailable)')}`
+          );
+          console.log(chalk.dim(`     → Start Docker and run "dbvault start" to launch background services.`));
           suggestions.push('Start required services with `dbvault start` (or `dbvault infra start`).');
+        } else {
+          status.services.forEach((svc) => {
+            const isHealthy = svc.status === 'healthy';
+            if (!isHealthy) {
+              hasProblems = true;
+              anyServiceOffline = true;
+            }
+
+            const portStr = svc.port ? ` (port ${svc.port})` : '';
+            const statusStr = isHealthy
+              ? 'Healthy'
+              : svc.error
+                ? `Unhealthy - ${sanitizeErrorMessage(svc.error)}`
+                : 'Offline';
+
+            serviceItems.push({
+              name: svc.name,
+              status: `${statusStr}${portStr}`,
+              success: isHealthy,
+              hint: isHealthy ? undefined : `Run "dbvault start" (or "dbvault infra start") to start ${svc.name}.`,
+            });
+          });
+
+          serviceItems.forEach((item) => {
+            const icon = item.success ? chalk.green('✓') : chalk.red('✗');
+            const text = item.success ? chalk.green(item.status) : chalk.red(item.status);
+            console.log(`  ${icon} ${item.name.padEnd(22)} ${text}`);
+          });
+
+          if (anyServiceOffline) {
+            suggestions.push('Start required services with `dbvault start` (or `dbvault infra start`).');
+          }
         }
       }
 

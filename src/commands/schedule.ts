@@ -210,23 +210,45 @@ export function registerScheduleCommand(program: Command): void {
           retention: parseInt(options.retention)
         };
         
-        spinner.text = 'Sending schedule request...';
-        
-        const response = await httpClient.post(`${SCHEDULER_URL}/api/schedule`, scheduleConfig);
-        
-        if (response.data.success) {
+        spinner.text = 'Saving schedule...';
+
+        let scheduleId: string | undefined;
+        let nextRun: string | undefined;
+
+        const created = await metadataClient.createSchedule({
+          name: scheduleConfig.options.name,
+          dbType: dbConfig.type,
+          dbName: dbConfig.database,
+          backupType: options.type,
+          schedule: options.cron,
+          storageType: options.storage,
+          retention: parseInt(options.retention, 10) || 30,
+          enabled: true,
+        });
+        scheduleId = created.id;
+
+        // Notify running scheduler daemon if available (non-fatal if offline)
+        try {
+          const response = await httpClient.post(`${SCHEDULER_URL}/api/schedule`, scheduleConfig, { timeout: 1500 });
+          if (response?.data?.nextRun) {
+            nextRun = response.data.nextRun;
+          }
+        } catch {
+          // Standalone mode: schedule is persisted in SQLite and picked up when `dbvault serve` runs
+        }
+
+        if (scheduleId) {
           spinner.succeed(chalk.green('Backup schedule created!'));
-          
+
           console.log(chalk.green('\n✓ Schedule Details:'));
-          console.log(chalk.dim(`  ID: ${response.data.scheduleId}`));
+          console.log(chalk.dim(`  ID: ${scheduleId}`));
           console.log(chalk.dim(`  Name: ${scheduleConfig.options.name}`));
           console.log(chalk.dim(`  Schedule: ${options.cron}`));
           console.log(chalk.dim(`  Type: ${options.type}`));
           console.log(chalk.dim(`  Storage: ${options.storage}`));
           console.log(chalk.dim(`  Retention: ${options.retention} days`));
-          console.log(chalk.dim(`  Next Run: ${response.data.nextRun || 'Calculating...'}`));
-          
-          // Display notifications
+          console.log(chalk.dim(`  Next Run: ${nextRun || 'When daemon is active (dbvault serve)'}`));
+
           if (notificationProviders.length > 0) {
             console.log(chalk.dim('\n  Notifications:'));
             notificationProviders.forEach(p => {
@@ -235,14 +257,13 @@ export function registerScheduleCommand(program: Command): void {
           } else {
             console.log(chalk.dim(`  Notifications: Disabled`));
           }
-          
-          log.info('Schedule created', { 
-            scheduleId: response.data.scheduleId,
-            notifications: notificationProviders 
+
+          log.info('Schedule created', {
+            scheduleId,
+            notifications: notificationProviders
           });
         } else {
           spinner.fail(chalk.red('Failed to create schedule'));
-          console.error(chalk.red(`\n✗ Error: ${response.data.error}`));
         }
         
       } catch (error: any) {

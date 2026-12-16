@@ -7,7 +7,6 @@ import { createModuleLogger } from '../logger';
 import { config } from '../config';
 import { keyManager } from '../lib/key-manager';
 import httpClient from '../utils/http-client';
-import { infrastructureManager } from '../infrastructure';
 import { BackupUseCase } from '../application/use-cases/backup.use-case';
 import { PrismaBackupRepository } from '../infrastructure/repositories/prisma-backup.repository';
 import { cryptoService } from '../infrastructure/crypto/aes256-crypto.service';
@@ -50,11 +49,7 @@ export function registerBackupCommand(program: Command): void {
         const tables = options.tables ? options.tables.split(',') : undefined;
         const excludeTables = options.excludeTables ? options.excludeTables.split(',') : undefined;
 
-        // Ensure runtime infrastructure is running
-        spinner.text = 'Checking backup infrastructure...';
-        await infrastructureManager.ensureInfrastructure({ dbType: dbConfig.type });
-
-        spinner.text = 'Sending backup request to orchestrator...';
+        spinner.text = 'Executing database backup...';
 
         const backupUseCase = new BackupUseCase(
           config,

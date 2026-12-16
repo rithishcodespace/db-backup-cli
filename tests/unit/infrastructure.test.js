@@ -428,8 +428,7 @@ test('18. backup command calls ensureInfrastructure({ dbType })', async () => {
     exit.restore();
   }
 
-  assert.equal(infraCalls.length, 1);
-  assert.equal(infraCalls[0].dbType, 'postgresql');
+  assert.equal(infraCalls.length, 0);
 });
 
 test('19. restore command calls ensureInfrastructure({ requiredServices: ["redis"] })', async () => {

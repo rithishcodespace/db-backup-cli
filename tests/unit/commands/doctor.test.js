@@ -358,7 +358,8 @@ test('7. Local engine mode performs local diagnostics without requiring Docker',
     );
 
     assert.equal(exit.calls.at(-1), 0);
-    assert.ok(logs.some((l) => l.includes('Local Engine (PM2)')));
+    assert.ok(logs.some((l) => l.includes('Standalone (in-process)')));
+    assert.ok(logs.some((l) => l.includes('Database Client Tools')));
     // Should NOT report Docker errors in local mode
     assert.ok(!logs.some((l) => l.includes('Install Docker')));
   } finally {

@@ -1,5 +1,6 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
 import { createModuleLogger } from '../logger';
+import { prisma, connectDatabase } from '../config/database';
 
 const log = createModuleLogger('metadata-client');
 
@@ -141,8 +142,21 @@ export class MetadataClient {
     }
   }
 
+  private dbReady = false;
+
   getBaseUrl(): string {
     return this.baseUrl;
+  }
+
+  private useDirectSqlite(): boolean {
+    return !this.hasCustomBaseUrl && process.env.METADATA_MODE !== 'http';
+  }
+
+  private async ensureDb(): Promise<void> {
+    if (!this.dbReady) {
+      await connectDatabase();
+      this.dbReady = true;
+    }
   }
 
   private async request<T>(fn: () => Promise<{ data: T }>, operationName: string): Promise<T> {
@@ -225,6 +239,15 @@ export class MetadataClient {
   // ==================== Health ====================
 
   async health(): Promise<{ status: string; database: string; uptime?: number; service?: string }> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      await prisma.$queryRawUnsafe('SELECT 1');
+      return {
+        service: 'sqlite-wal',
+        status: 'healthy',
+        database: 'connected',
+      };
+    }
     const res: any = await this.request(
       () => this.client.get('/health'),
       'Metadata service health check'
@@ -244,6 +267,17 @@ export class MetadataClient {
   // ==================== Backup Jobs ====================
 
   async createJob(data: CreateJobInput): Promise<any> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.backupJob.create({
+        data: {
+          ...data,
+          startedAt: data.startedAt ? new Date(data.startedAt) : new Date(),
+          completedAt: data.completedAt ? new Date(data.completedAt) : null,
+          expiresAt: data.expiresAt ? new Date(data.expiresAt) : null,
+        } as any,
+      });
+    }
     return this.request(
       () => this.client.post('/api/jobs', data),
       'Job creation'
@@ -251,6 +285,13 @@ export class MetadataClient {
   }
 
   async getJob(id: string, includeLogs = false): Promise<any | null> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.backupJob.findUnique({
+        where: { id },
+        include: { storageLocation: true, ...(includeLogs ? { logs: true } : {}) },
+      });
+    }
     try {
       return await this.request(
         () => this.client.get(`/api/jobs/${encodeURIComponent(id)}`, {
@@ -270,6 +311,18 @@ export class MetadataClient {
   }
 
   async updateJob(id: string, data: UpdateJobInput): Promise<any> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.backupJob.update({
+        where: { id },
+        data: {
+          ...data,
+          ...(data.startedAt !== undefined && { startedAt: new Date(data.startedAt) }),
+          ...(data.completedAt !== undefined && { completedAt: data.completedAt ? new Date(data.completedAt) : null }),
+          ...(data.expiresAt !== undefined && { expiresAt: data.expiresAt ? new Date(data.expiresAt) : null }),
+        } as any,
+      });
+    }
     return this.request(
       () => this.client.patch(`/api/jobs/${encodeURIComponent(id)}`, data),
       `Job update '${id}'`
@@ -286,6 +339,28 @@ export class MetadataClient {
     skip?: number;
     orderBy?: 'asc' | 'desc';
   } = {}): Promise<{ success: boolean; jobs: any[]; total: number }> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const where: any = {};
+      if (params.status) {
+        where.status = Array.isArray(params.status) ? { in: params.status } : params.status;
+      }
+      if (params.dbType) where.dbType = params.dbType;
+      if (params.dbName) where.dbName = params.dbName;
+      if (params.since) where.startedAt = { gte: new Date(params.since) };
+      const take = params.take ?? params.limit;
+      const [jobs, total] = await Promise.all([
+        prisma.backupJob.findMany({
+          where,
+          take,
+          skip: params.skip,
+          orderBy: { startedAt: params.orderBy || 'desc' },
+          include: { storageLocation: true },
+        }),
+        prisma.backupJob.count({ where }),
+      ]);
+      return { success: true, jobs, total };
+    }
     const queryParams: any = { ...params };
     if (Array.isArray(queryParams.status)) {
       queryParams.status = queryParams.status.join(',');
@@ -300,6 +375,10 @@ export class MetadataClient {
   }
 
   async countJobs(where?: any): Promise<number> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.backupJob.count({ where });
+    }
     const params: any = { countOnly: 'true' };
     if (where?.status) {
       params.status = Array.isArray(where.status?.in) ? where.status.in.join(',') : where.status;
@@ -318,6 +397,13 @@ export class MetadataClient {
   }
 
   async getActiveJobs(): Promise<any[]> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.backupJob.findMany({
+        where: { status: { in: ['running', 'pending', 'RUNNING', 'PENDING'] } },
+        orderBy: { startedAt: 'desc' },
+      });
+    }
     const res: any = await this.request(
       () => this.client.get('/api/jobs-active'),
       'Get active jobs'
@@ -343,6 +429,12 @@ export class MetadataClient {
   // ==================== Backup Logs ====================
 
   async addLog(jobId: string, logData: { level: string; message: string; details?: string }): Promise<any> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.backupLog.create({
+        data: { backupJobId: jobId, level: logData.level, message: logData.message, details: logData.details ?? null },
+      });
+    }
     return this.request(
       () => this.client.post(`/api/jobs/${encodeURIComponent(jobId)}/logs`, logData),
       `Add log to job '${jobId}'`
@@ -358,6 +450,18 @@ export class MetadataClient {
   }
 
   async getLogs(params: { backupJobId?: string; level?: string; limit?: number; take?: number; skip?: number } = {}): Promise<any[]> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const where: any = {};
+      if (params.backupJobId) where.backupJobId = params.backupJobId;
+      if (params.level) where.level = params.level;
+      return prisma.backupLog.findMany({
+        where,
+        take: params.take ?? params.limit,
+        skip: params.skip,
+        orderBy: { timestamp: 'desc' },
+      });
+    }
     const res: any = await this.request(
       () => this.client.get('/api/logs', { params }),
       'Query logs'
@@ -368,6 +472,13 @@ export class MetadataClient {
   // ==================== Schedules ====================
 
   async listSchedules(enabledOnly?: boolean): Promise<any[]> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.backupSchedule.findMany({
+        where: enabledOnly !== undefined ? { enabled: enabledOnly } : undefined,
+        orderBy: { createdAt: 'desc' },
+      });
+    }
     const params: any = {};
     if (enabledOnly !== undefined) params.enabled = String(enabledOnly);
     const res: any = await this.request(
@@ -401,6 +512,10 @@ export class MetadataClient {
   }
 
   async createSchedule(data: CreateScheduleInput): Promise<any> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.backupSchedule.create({ data: data as any });
+    }
     return this.request(
       () => this.client.post('/api/schedules', data),
       'Create schedule'
@@ -425,6 +540,13 @@ export class MetadataClient {
   // ==================== Storage Locations ====================
 
   async listStorage(enabledOnly?: boolean): Promise<any[]> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.storageLocation.findMany({
+        where: enabledOnly !== undefined ? { enabled: enabledOnly } : undefined,
+        orderBy: [{ default: 'desc' }, { createdAt: 'desc' }],
+      });
+    }
     const params: any = {};
     if (enabledOnly !== undefined) params.enabled = String(enabledOnly);
     const res: any = await this.request(
@@ -445,6 +567,10 @@ export class MetadataClient {
   }
 
   async getDefaultStorage(): Promise<any | null> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.storageLocation.findFirst({ where: { default: true, enabled: true } });
+    }
     try {
       return await this.request(
         () => this.client.get('/api/storage-default'),
@@ -458,6 +584,10 @@ export class MetadataClient {
   }
 
   async getStorage(nameOrId: string): Promise<any | null> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.storageLocation.findFirst({ where: { OR: [{ name: nameOrId }, { id: nameOrId }] } });
+    }
     try {
       return await this.request(
         () => this.client.get(`/api/storage/${encodeURIComponent(nameOrId)}`),
@@ -471,6 +601,13 @@ export class MetadataClient {
   }
 
   async createStorage(data: CreateStorageInput): Promise<any> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      if (data.default) {
+        await prisma.storageLocation.updateMany({ data: { default: false } });
+      }
+      return prisma.storageLocation.create({ data: data as any });
+    }
     return this.request(
       () => this.client.post('/api/storage', data),
       `Create storage '${data.name}'`
@@ -485,6 +622,13 @@ export class MetadataClient {
   }
 
   async setDefaultStorage(nameOrId: string): Promise<any> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const target = await prisma.storageLocation.findFirst({ where: { OR: [{ name: nameOrId }, { id: nameOrId }] } });
+      if (!target) throw new Error(`Storage '${nameOrId}' not found`);
+      await prisma.storageLocation.updateMany({ data: { default: false } });
+      return prisma.storageLocation.update({ where: { id: target.id }, data: { default: true } });
+    }
     return this.request(
       () => this.client.post(`/api/storage/${encodeURIComponent(nameOrId)}/default`),
       `Set default storage '${nameOrId}'`
@@ -492,6 +636,13 @@ export class MetadataClient {
   }
 
   async deleteStorage(nameOrId: string): Promise<boolean> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      const target = await prisma.storageLocation.findFirst({ where: { OR: [{ name: nameOrId }, { id: nameOrId }] } });
+      if (!target) return false;
+      await prisma.storageLocation.delete({ where: { id: target.id } });
+      return true;
+    }
     await this.request(
       () => this.client.delete(`/api/storage/${encodeURIComponent(nameOrId)}`),
       `Delete storage '${nameOrId}'`
@@ -502,6 +653,10 @@ export class MetadataClient {
   // ==================== Notification Configs ====================
 
   async listNotificationConfigs(): Promise<any[]> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.notificationConfig.findMany();
+    }
     const res: any = await this.request(
       () => this.client.get('/api/notifications/config'),
       'List notification configs'
@@ -518,6 +673,10 @@ export class MetadataClient {
   }
 
   async getNotificationConfig(type: string): Promise<any | null> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.notificationConfig.findUnique({ where: { type } });
+    }
     try {
       return await this.request(
         () => this.client.get(`/api/notifications/config/${encodeURIComponent(type)}`),
@@ -531,6 +690,14 @@ export class MetadataClient {
   }
 
   async upsertNotificationConfig(type: string, data: any): Promise<any> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      return prisma.notificationConfig.upsert({
+        where: { type },
+        create: { type, ...data },
+        update: data,
+      });
+    }
     return this.request(
       () => this.client.post(`/api/notifications/config/${encodeURIComponent(type)}`, data),
       `Upsert notification config '${type}'`
@@ -538,6 +705,11 @@ export class MetadataClient {
   }
 
   async deleteNotificationConfig(type: string): Promise<boolean> {
+    if (this.useDirectSqlite()) {
+      await this.ensureDb();
+      await prisma.notificationConfig.delete({ where: { type } }).catch(() => null);
+      return true;
+    }
     await this.request(
       () => this.client.delete(`/api/notifications/config/${encodeURIComponent(type)}`),
       `Delete notification config '${type}'`

@@ -97,7 +97,7 @@ export class PrismaBackupRepository implements IBackupRepository {
   async findDefaultStorage(): Promise<StorageLocationModel | null> {
     if (this.useDirectSqlite()) {
       await this.ensureDb();
-      const storage = await prisma.storageLocation.findFirst({ where: { isDefault: true, enabled: true } });
+      const storage = await prisma.storageLocation.findFirst({ where: { default: true, enabled: true } });
       return (storage as unknown as StorageLocationModel) || null;
     }
     const storage = await this.getClient().getDefaultStorage();
@@ -109,7 +109,7 @@ export class PrismaBackupRepository implements IBackupRepository {
       await this.ensureDb();
       const storages = await prisma.storageLocation.findMany({
         where: enabledOnly ? { enabled: true } : undefined,
-        orderBy: [{ isDefault: 'desc' }, { createdAt: 'desc' }],
+        orderBy: [{ default: 'desc' }, { createdAt: 'desc' }],
       });
       return (storages || []) as unknown as StorageLocationModel[];
     }

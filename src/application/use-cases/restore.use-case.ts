@@ -71,8 +71,8 @@ export class RestoreUseCase {
         }
       }
 
-      // When running via Gateway (CLI mode), delegate real restore execution to asynchronous queue worker
-      if (!input.dryRun && typeof this.httpClient?.post === 'function' && this.gatewayUrl) {
+      // Optional gateway dispatch when explicitly in gateway mode
+      if (process.env.EXECUTION_MODE === 'gateway' && !input.dryRun && typeof this.httpClient?.post === 'function' && this.gatewayUrl) {
         const activeDbConfig = this.configStore.get('database');
         if (!activeDbConfig) {
           throw new ConfigurationError('No active database configuration found. Please run connect first.');

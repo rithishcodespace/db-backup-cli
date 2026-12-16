@@ -18,58 +18,15 @@ export function registerListCommand(program: Command): void {
     .option('--full-id', 'Show full backup IDs (default: true)', true)
     .action(async (options) => {
       try {
-        let backups: any[] = [];
-        let backendReachable = false;
-        try {
-          const repo = new PrismaBackupRepository();
-          const listUseCase = new ListBackupsUseCase(repo);
+        const repo = new PrismaBackupRepository();
+        const listUseCase = new ListBackupsUseCase(repo);
 
-          backups = await listUseCase.execute({
-            database: options.database,
-            type: options.type,
-            limit: parseInt(options.limit, 10),
-            status: options.status,
-          });
-          backendReachable = true;
-        } catch {
-          // Metadata service port 3005 is not directly exposed in Docker production mode
-        }
-
-        if (!backendReachable || backups.length === 0) {
-          try {
-            const gatewayUrl = process.env.GATEWAY_URL || 'http://localhost:3000';
-            const res = await httpClient.get(`${gatewayUrl}/api/dashboard/backups`, {
-              params: {
-                status: options.status,
-                search: options.database,
-                limit: parseInt(options.limit, 10),
-              },
-            });
-            backendReachable = true;
-            if (res?.data?.backups && res.data.backups.length > 0) {
-              backups = res.data.backups.map((b: any) => ({
-                id: b.id,
-                startedAt: b.startedAt,
-                backupType: b.backupType,
-                status: b.status,
-                dbType: b.dbType,
-                dbName: b.dbName,
-                fileSize: b.fileSizeBytes ?? b.fileSize,
-                duration: b.durationSeconds ?? b.duration,
-                filePath: b.filePath,
-                error: b.error,
-              }));
-            }
-          } catch {
-            // Ignore gateway connection issues if container is stopped
-          }
-        }
-
-        if (!backendReachable) {
-          console.error(chalk.red('\n✗ Unable to reach dbvault background runtime.'));
-          console.log(chalk.dim('  Run "dbvault start" to launch background services and try again.\n'));
-          process.exit(1);
-        }
+        const backups = await listUseCase.execute({
+          database: options.database,
+          type: options.type,
+          limit: parseInt(options.limit, 10),
+          status: options.status,
+        });
         
         if (backups.length === 0) {
           console.log(chalk.yellow('\n📭 No backups found'));

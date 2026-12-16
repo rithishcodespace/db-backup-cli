@@ -1,9 +1,11 @@
+import { v4 as uuidv4 } from 'uuid';
 import { BackupRequestInputDTO, BackupExecutionResultDTO } from '../dto';
 import { IBackupRepository } from '../../domain/interfaces/backup-repository.interface';
 import { ICryptoService } from '../../domain/interfaces/crypto-service.interface';
 import { IConfigStore } from './connect.use-case';
 import { ConfigurationError, StorageNotFoundError, BackupExecutionError } from '../../domain/errors';
 import { createModuleLogger } from '../../logger';
+import { executeInProcessBackup } from '../../infrastructure/database/in-process-executor';
 
 const log = createModuleLogger('backup-use-case');
 
@@ -149,58 +151,137 @@ export class BackupUseCase {
       },
     };
 
-    log.debug('Dispatching backup request to API gateway', {
-      gatewayUrl: this.gatewayUrl,
-      dbType: dbConfig.type,
-      storage: storageConfig.type,
-    });
+    if (process.env.EXECUTION_MODE === 'gateway' && typeof this.httpClient?.post === 'function') {
+      log.debug('Dispatching backup request to API gateway', {
+        gatewayUrl: this.gatewayUrl,
+        dbType: dbConfig.type,
+        storage: storageConfig.type,
+      });
 
-    const response = await this.httpClient.post(`${this.gatewayUrl}/api/backup`, backupRequest);
+      const response = await this.httpClient.post(`${this.gatewayUrl}/api/backup`, backupRequest);
 
-    if (!response.data || !response.data.success) {
-      throw new BackupExecutionError(response.data?.error || 'Backup request rejected by gateway');
-    }
+      if (!response.data || !response.data.success) {
+        throw new BackupExecutionError(response.data?.error || 'Backup request rejected by gateway');
+      }
 
-    const backupId = response.data.backupId;
-    let jobData = response.data;
+      const backupId = response.data.backupId;
+      let jobData = response.data;
 
-    if (response.data.queued && !input.async) {
-      const maxAttempts = 60;
-      for (let attempt = 0; attempt < maxAttempts; attempt++) {
-        await new Promise((r) => setTimeout(r, 1000));
-        try {
-          const statusRes = await this.httpClient.get(`${this.gatewayUrl}/api/backup/${backupId}/status`);
-          if (statusRes.data && statusRes.data.status && !['running', 'queued'].includes(statusRes.data.status)) {
-            jobData = statusRes.data;
-            break;
+      if (response.data.queued && !input.async) {
+        const maxAttempts = 60;
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          try {
+            const statusRes = await this.httpClient.get(`${this.gatewayUrl}/api/backup/${backupId}/status`);
+            if (statusRes.data && statusRes.data.status && !['running', 'queued'].includes(statusRes.data.status)) {
+              jobData = statusRes.data;
+              break;
+            }
+          } catch {
+            // ignore status polling transient errors
           }
-        } catch {
-          // ignore status polling transient errors
         }
       }
+
+      if (jobData.status === 'failed' || jobData.error) {
+        if (input.encrypt && storeKey) {
+          this.keystore.deleteKey('pending');
+        }
+        throw new BackupExecutionError(jobData.error || 'Backup job failed during execution');
+      }
+
+      if (input.encrypt && storeKey && encryptionKey) {
+        this.keystore.addKey(backupId, encryptionKey, dbConfig.database, dbConfig.type);
+        this.keystore.deleteKey('pending');
+      }
+
+      return {
+        success: true,
+        backupId,
+        filePath: jobData.filePath,
+        fileName: jobData.fileName,
+        fileSize: jobData.fileSize,
+        duration: jobData.duration,
+        status: jobData.status || (response.data.queued ? 'queued' : 'success'),
+        queued: response.data.queued,
+      };
     }
 
-    if (jobData.status === 'failed' || jobData.error) {
+    // Standalone in-process execution (default)
+    const backupId = uuidv4();
+    try {
+      await this.backupRepo.createJob({
+        id: backupId,
+        dbType: dbConfig.type,
+        dbName: dbConfig.database,
+        backupType: effectiveType,
+        status: 'running',
+        storageType: storageConfig.type,
+        storageLocationId: storageLocationId || null,
+        encrypted: Boolean(input.encrypt),
+        encryptionType: input.encrypt ? 'aes-256-gcm' : null,
+        backupName: input.name || null,
+      });
+    } catch (repoErr: any) {
+      log.debug('Could not pre-create backup job record', { error: repoErr?.message });
+    }
+
+    try {
+      const result = await executeInProcessBackup(dbConfig, effectiveType, {
+        ...backupRequest.options,
+        backupId,
+      });
+
+      if (!result || result.success === false) {
+        throw new BackupExecutionError(result?.error || 'Backup execution failed');
+      }
+
+      try {
+        await this.backupRepo.updateJob(backupId, {
+          status: 'success',
+          filePath: result.filePath || null,
+          fileName: result.fileName || null,
+          fileSize: result.fileSize ?? null,
+          duration: result.duration ? Math.round(result.duration) : null,
+          checksum: result.checksum || null,
+          encrypted: Boolean(result.encrypted ?? input.encrypt),
+          encryptionType: result.encryptionType || (input.encrypt ? 'aes-256-gcm' : null),
+          encryptionMetadata: result.encryptionMetadata || null,
+          completedAt: new Date(),
+        });
+      } catch (repoErr: any) {
+        log.debug('Could not update backup job record', { error: repoErr?.message });
+      }
+
+      if (input.encrypt && storeKey && encryptionKey) {
+        this.keystore.addKey(backupId, encryptionKey, dbConfig.database, dbConfig.type);
+        this.keystore.deleteKey('pending');
+      }
+
+      return {
+        success: true,
+        backupId,
+        filePath: result.filePath,
+        fileName: result.fileName,
+        fileSize: result.fileSize,
+        duration: result.duration,
+        status: 'success',
+        queued: false,
+      };
+    } catch (execErr: any) {
       if (input.encrypt && storeKey) {
         this.keystore.deleteKey('pending');
       }
-      throw new BackupExecutionError(jobData.error || 'Backup job failed during execution');
+      try {
+        await this.backupRepo.updateJob(backupId, {
+          status: 'failed',
+          error: execErr?.message || 'Backup execution failed',
+          completedAt: new Date(),
+        });
+      } catch {
+        // ignore metadata update failure
+      }
+      throw execErr;
     }
-
-    if (input.encrypt && storeKey && encryptionKey) {
-      this.keystore.addKey(backupId, encryptionKey, dbConfig.database, dbConfig.type);
-      this.keystore.deleteKey('pending');
-    }
-
-    return {
-      success: true,
-      backupId,
-      filePath: jobData.filePath,
-      fileName: jobData.fileName,
-      fileSize: jobData.fileSize,
-      duration: jobData.duration,
-      status: jobData.status || (response.data.queued ? 'queued' : 'success'),
-      queued: response.data.queued,
-    };
   }
 }
