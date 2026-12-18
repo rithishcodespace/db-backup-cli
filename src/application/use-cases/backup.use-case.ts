@@ -213,6 +213,11 @@ export class BackupUseCase {
 
     // Standalone in-process execution (default)
     const backupId = uuidv4();
+    const retentionDays = input.retentionDays ?? this.configStore.get('storage.retention');
+    const expiresAt =
+      typeof retentionDays === 'number' && retentionDays > 0
+        ? new Date(Date.now() + retentionDays * 86400_000)
+        : null;
     try {
       await this.backupRepo.createJob({
         id: backupId,
@@ -226,6 +231,7 @@ export class BackupUseCase {
         encrypted: Boolean(input.encrypt),
         encryptionType: input.encrypt ? 'aes-256-gcm' : null,
         backupName: input.name || null,
+        expiresAt,
       });
     } catch (repoErr: any) {
       log.debug('Could not pre-create backup job record', { error: repoErr?.message });
@@ -254,6 +260,7 @@ export class BackupUseCase {
           encryptionType: result.encryptionType || (input.encrypt ? 'aes-256-gcm' : null),
           encryptionMetadata: result.encryptionMetadata || null,
           completedAt: new Date(),
+          expiresAt,
         });
       } catch (repoErr: any) {
         log.debug('Could not update backup job record', { error: repoErr?.message });

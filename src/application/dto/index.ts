@@ -28,6 +28,7 @@ export interface BackupRequestInputDTO {
   name?: string;
   tables?: string[];
   excludeTables?: string[];
+  retentionDays?: number;
   async?: boolean;
   storage?: string;
   encrypt?: boolean;

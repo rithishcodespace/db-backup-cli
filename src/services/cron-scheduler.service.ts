@@ -4,6 +4,7 @@ import { metadataClient } from '../lib/metadata-client';
 import { LocalLock } from '../lib/local-lock';
 import { config } from '../config';
 import { executeInProcessBackup } from '../infrastructure/database/in-process-executor';
+import { retentionService } from './retention.service';
 import { createModuleLogger } from '../utils/logger';
 
 const log = createModuleLogger('cron-scheduler');
@@ -28,6 +29,20 @@ export class CronSchedulerService {
       for (const sched of schedules) {
         this.registerSchedule(sched);
       }
+
+      // Daily retention cleanup at 03:00
+      const retentionTask = cron.schedule('0 3 * * *', async () => {
+        try {
+          const res = await retentionService.pruneExpired();
+          if (res.pruned.length > 0) {
+            log.info('Daily retention cleanup completed', { pruned: res.pruned.length, bytesFreed: res.bytesFreed });
+          }
+        } catch (err: any) {
+          log.warn('Daily retention cleanup failed', { error: err?.message });
+        }
+      });
+      this.tasks.set('__retention_pruner__', retentionTask);
+
       return this.tasks.size;
     } catch (err: any) {
       log.warn('Failed to load schedules from metadata store', { error: err?.message });
@@ -62,6 +77,11 @@ export class CronSchedulerService {
     }
 
     const backupId = uuidv4();
+    const retentionDays = sched.retention ?? config.get('storage.retention');
+    const expiresAt =
+      typeof retentionDays === 'number' && retentionDays > 0
+        ? new Date(Date.now() + retentionDays * 86400_000)
+        : null;
     try {
       await metadataClient.createJob({
         id: backupId,
@@ -71,6 +91,7 @@ export class CronSchedulerService {
         status: 'running',
         storageType: sched.storageType || 'local',
         backupName: sched.name,
+        expiresAt,
       });
 
       const result = await executeInProcessBackup(dbConfig, sched.backupType || 'full', {
@@ -87,9 +108,18 @@ export class CronSchedulerService {
         duration: result?.duration ? Math.round(result.duration) : null,
         checksum: result?.checksum || null,
         completedAt: new Date(),
+        expiresAt,
       });
 
       await metadataClient.updateSchedule(sched.id, { lastRunAt: new Date() }).catch(() => {});
+      await retentionService
+        .pruneExpired({
+          dbType: dbConfig.type || sched.dbType,
+          dbName: dbConfig.database || sched.dbName,
+        })
+        .catch((pruneErr: any) => {
+          log.warn('Post-schedule retention cleanup failed', { scheduleId: sched.id, error: pruneErr?.message });
+        });
       log.info('Scheduled backup completed', { scheduleId: sched.id, backupId });
     } catch (err: any) {
       log.error('Scheduled backup failed', { scheduleId: sched.id, backupId, error: err?.message });
