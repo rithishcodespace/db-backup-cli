@@ -105,7 +105,7 @@ export default function SystemHealth({ health, theme = 'dark' }) {
         </div>
       </div>
 
-      {/* 2. BullMQ Background Workers & Redis Health */}
+      {/* 2. In-Process Execution & Metadata Store Health */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         
         {/* Workers Status */}
@@ -121,9 +121,9 @@ export default function SystemHealth({ health, theme = 'dark' }) {
               <Cpu className="w-4 h-4" />
             </div>
             <div>
-              <h2 className={`text-base font-bold ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>Background Worker Processes</h2>
+              <h2 className={`text-base font-bold ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>In-Process Execution Workers</h2>
               <p className={`text-xs ${isLight ? 'text-slate-600 font-medium' : 'text-slate-400'}`}>
-                BullMQ queue worker process allocations
+                Streaming pipeline &amp; local lock concurrency allocations
               </p>
             </div>
           </div>
@@ -163,9 +163,9 @@ export default function SystemHealth({ health, theme = 'dark' }) {
               <Wifi className="w-4 h-4" />
             </div>
             <div>
-              <h2 className={`text-base font-bold ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>Queue Transport Health</h2>
+              <h2 className={`text-base font-bold ${isLight ? 'text-slate-900' : 'text-slate-100'}`}>Persistence &amp; Lock Health</h2>
               <p className={`text-xs ${isLight ? 'text-slate-600 font-medium' : 'text-slate-400'}`}>
-                Redis store & BullMQ connection telemetry
+                SQLite WAL store &amp; LocalLock telemetry
               </p>
             </div>
           </div>
@@ -175,8 +175,8 @@ export default function SystemHealth({ health, theme = 'dark' }) {
               isLight ? 'bg-slate-50/80 border-slate-200/90' : 'bg-slate-950/80 border-slate-800'
             }`}>
               <div>
-                <h3 className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-slate-200'}`}>Redis Infrastructure Connection</h3>
-                <p className={`text-[11px] font-mono mt-0.5 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>Host: 127.0.0.1:6379</p>
+                <h3 className={`text-xs font-bold ${isLight ? 'text-slate-900' : 'text-slate-200'}`}>SQLite WAL Metadata Store</h3>
+                <p className={`text-[11px] font-mono mt-0.5 ${isLight ? 'text-slate-600' : 'text-slate-400'}`}>~/.db-backup/backup-meta.db (WAL)</p>
               </div>
               {getStatusBadge(redisConnected ? 'healthy' : 'offline')}
             </div>

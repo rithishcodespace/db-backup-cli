@@ -50,7 +50,7 @@ export default function HelpGlossaryModal({ isOpen, onClose }) {
               <span>What is Concurrency Limit?</span>
             </div>
             <p className="text-slate-400 leading-relaxed">
-              To protect database servers from performance degradation, the backup system limits how many database exports can execute at the exact same time (configured via <code>MAX_CONCURRENT_BACKUPS</code>, default 3). Additional requests wait safely in the BullMQ Redis queue.
+              To protect database servers from performance degradation, the backup system limits how many database exports can execute at the exact same time (configured via <code>MAX_CONCURRENT_BACKUPS</code>, default 3) and coordinates concurrent CLI/daemon runs with atomic <code>LocalLock</code> files.
             </p>
           </div>
 

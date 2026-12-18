@@ -67,7 +67,7 @@ export default function QueueVisibility({ queueStats, theme = 'dark' }) {
               </span>
             </div>
             <p className={`text-xs font-normal ${isLight ? 'text-slate-500' : 'text-slate-400'}`}>
-              BullMQ Redis task state monitor
+              In-process task &amp; concurrency state monitor
             </p>
           </div>
         </div>

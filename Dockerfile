@@ -15,7 +15,7 @@ RUN npm run build
 FROM node:20-alpine AS backend-builder
 
 WORKDIR /app
-COPY package*.json prisma.config.ts ./
+COPY package*.json prisma.config.js ./
 COPY prisma ./prisma/
 COPY scripts ./scripts/
 

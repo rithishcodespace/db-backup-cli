@@ -7,10 +7,10 @@ import { APP_VERSION } from '../version';
 export const swaggerSpec = {
   openapi: '3.0.0',
   info: {
-    title: 'dbvault API Gateway',
+    title: 'dbvault API',
     version: APP_VERSION,
     description:
-      'Comprehensive OpenAPI 3.0 documentation for the dbvault microservices architecture. Provides endpoints for triggering, monitoring, and managing database backups (PostgreSQL, MySQL, MongoDB, SQLite), schedules, storage locations, notifications, and telemetry dashboard.',
+      'Comprehensive OpenAPI 3.0 documentation for the dbvault Modular Monolith architecture. Provides endpoints for triggering, monitoring, and managing database backups (PostgreSQL, MySQL, MongoDB, SQLite), schedules, storage locations, notifications, and telemetry dashboard.',
     contact: {
       name: 'dbvault Maintainers',
       url: 'https://github.com/rithishcodespace/db-backup-cli',
@@ -22,23 +22,7 @@ export const swaggerSpec = {
   servers: [
     {
       url: 'http://localhost:3000',
-      description: 'API Gateway (Primary Entrypoint)',
-    },
-    {
-      url: 'http://localhost:3001',
-      description: 'Backup Orchestrator Service',
-    },
-    {
-      url: 'http://localhost:3020',
-      description: 'Scheduler Service',
-    },
-    {
-      url: 'http://localhost:3030',
-      description: 'Storage Service',
-    },
-    {
-      url: 'http://localhost:3040',
-      description: 'Notification Service',
+      description: 'dbvault serve Daemon (API, Dashboard & Swagger UI)',
     },
   ],
   security: [
@@ -297,12 +281,12 @@ export const swaggerSpec = {
     },
     '/queue/stats': {
       get: {
-        summary: 'Get Queue Statistics',
-        description: 'Retrieves counts of waiting, active, completed, failed, and delayed jobs in BullMQ.',
+        summary: 'Get Job Execution Statistics',
+        description: 'Retrieves counts of running, completed, and failed backup jobs.',
         tags: ['Backups'],
         responses: {
           '200': {
-            description: 'BullMQ queue stats',
+            description: 'Job execution stats',
             content: {
               'application/json': {
                 schema: {
@@ -365,8 +349,8 @@ export const swaggerSpec = {
     },
     '/api/dashboard/queues': {
       get: {
-        summary: 'Get Queue System Health',
-        description: 'Retrieves detailed BullMQ queue counts and Redis connection status.',
+        summary: 'Get Subsystem & Concurrency Health',
+        description: 'Retrieves active job counts, local lock state, and SQLite WAL health.',
         tags: ['Dashboard'],
         responses: {
           '200': {

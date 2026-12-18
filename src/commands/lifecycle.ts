@@ -145,10 +145,9 @@ export function registerLifecycleCommands(program: Command): void {
           console.log(`  ${icon} ${chalk.bold(name.padEnd(20))} ${colorText}${detailStr}`);
         };
 
-        printDep('API Gateway', status.gatewayHealthy ? 'healthy' : 'offline', `http://localhost:${status.config.hostPort}`);
-        printDep('Metadata Service', deps?.metadataService?.status, 'SQLite internal');
-        printDep('Redis Message Broker', deps?.redis?.status, 'BullMQ internal');
-        printDep('Backup Orchestrator', deps?.orchestrator?.status, 'internal');
+        printDep('dbvault Daemon', status.gatewayHealthy ? 'healthy' : 'offline', `http://localhost:${status.config.hostPort}`);
+        printDep('SQLite WAL Store', deps?.metadataService?.status || (status.gatewayHealthy ? 'healthy' : 'offline'), '~/.db-backup/backup-meta.db');
+        printDep('Cron Scheduler', status.gatewayHealthy ? 'healthy' : 'offline', 'node-cron in-process');
 
         console.log(chalk.dim('─'.repeat(58)));
 
