@@ -18,6 +18,7 @@ export function registerConnectCommand(program: Command): void {
     .option('-P, --password <password>', 'Database password')
     .option('-d, --database <database>', 'Database name')
     .option('--ssl', 'Enable SSL connection')
+    .option('--profile <name>', 'Save connection under a named profile (e.g. prod-pg)')
     .action(async (options) => {
       // Validate required options
       if (!options.database && options.type !== 'sqlite') {
@@ -59,8 +60,14 @@ export function registerConnectCommand(program: Command): void {
           if (result.version) console.log(chalk.dim(`  Version: ${result.version}`));
           
           // Save configuration
-          config.setDatabase(dbConfig);
-          console.log(chalk.blue('\n✓ Configuration saved to config.json'));
+          config.setDatabase(dbConfig, options.profile);
+          console.log(
+            chalk.blue(
+              options.profile
+                ? `\n✓ Configuration saved to profile "${options.profile}" (active)`
+                : '\n✓ Configuration saved to config.json'
+            )
+          );
           
           log.info('Database connection successful', { 
             type: options.type, 

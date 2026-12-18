@@ -34,6 +34,7 @@ export function registerRestoreCommand(program: Command): void {
     .option('--force', 'Force restore (drop existing tables)', false)
     .option('--skip-checksum', 'Skip checksum verification (use with caution)', false)
     .option('--key <key>', 'Decryption key (64 hex characters) for encrypted backups')
+    .option('--profile <name>', 'Use a saved connection profile (e.g. prod-pg)')
     .action(async (options) => {
       const spinner = ora('Preparing restore...').start();
       let lock: LocalLock | null = null;
@@ -42,10 +43,22 @@ export function registerRestoreCommand(program: Command): void {
       let hasError = false;
 
       try {
-        dbConfig = config.get('database');
+        dbConfig = options.profile
+          ? config.get(`profiles.${options.profile}`)
+          : config.get('database');
         if (!dbConfig) {
-          spinner.fail('No database configuration found');
-          console.error(chalk.red('\n✗ Please run "dbvault connect" first'));
+          spinner.fail(
+            options.profile
+              ? `Connection profile "${options.profile}" not found`
+              : 'No database configuration found'
+          );
+          console.error(
+            chalk.red(
+              options.profile
+                ? `\n✗ Run "dbvault connect --profile ${options.profile} ..." or "dbvault profile list"`
+                : '\n✗ Please run "dbvault connect" first'
+            )
+          );
           process.exit(1);
         }
 
@@ -130,6 +143,7 @@ export function registerRestoreCommand(program: Command): void {
           clean: options.dropExisting || options.force,
           ifExists: options.dropExisting || options.force,
           key: options.key,
+          profile: options.profile,
           skipChecksum: options.skipChecksum,
         });
 

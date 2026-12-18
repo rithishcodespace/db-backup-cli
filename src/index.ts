@@ -20,6 +20,7 @@ import { registerPitrCommand } from './commands/pitr';
 import { registerLifecycleCommands } from './commands/lifecycle';
 import { registerServeCommand } from './commands/serve';
 import { registerPruneCommand } from './commands/prune';
+import { registerProfileCommand } from './commands/profile';
 
 const program = new Command();
 
@@ -72,6 +73,7 @@ const program = new Command();
   registerDoctorCommand(program);
   registerPitrCommand(program);
   registerPruneCommand(program);
+  registerProfileCommand(program);
 
   // Default help
   program

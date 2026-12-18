@@ -34,15 +34,28 @@ export function registerBackupCommand(program: Command): void {
     .option('--encrypt', 'Enable AES-256-GCM encryption for the backup', false)
     .option('--key <key>', '32-byte AES-256 encryption key (64 hex characters)')
     .option('--no-store-key', 'Do not store the encryption key in local keystore', false)
+    .option('--profile <name>', 'Use a saved connection profile (e.g. prod-pg)')
     .action(async (options) => {
       const spinner = ora('Preparing backup request...').start();
       const backupRepo = new PrismaBackupRepository();
 
       try {
-        const dbConfig = config.get('database');
+        const dbConfig = options.profile
+          ? config.get(`profiles.${options.profile}`)
+          : config.get('database');
         if (!dbConfig) {
-          spinner.fail('No database configuration found');
-          console.error(chalk.red('\n✗ Please run "dbvault connect" first'));
+          spinner.fail(
+            options.profile
+              ? `Connection profile "${options.profile}" not found`
+              : 'No database configuration found'
+          );
+          console.error(
+            chalk.red(
+              options.profile
+                ? `\n✗ Run "dbvault connect --profile ${options.profile} ..." or "dbvault profile list"`
+                : '\n✗ Please run "dbvault connect" first'
+            )
+          );
           process.exit(1);
         }
 
@@ -72,6 +85,7 @@ export function registerBackupCommand(program: Command): void {
           excludeTables,
           async: options.async,
           storage: options.storage,
+          profile: options.profile,
           encrypt: options.encrypt,
           key: options.key,
           noStoreKey: options.noStoreKey,

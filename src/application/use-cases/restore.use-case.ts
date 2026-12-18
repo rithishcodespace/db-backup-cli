@@ -81,9 +81,15 @@ export class RestoreUseCase {
 
       // Optional gateway dispatch when explicitly in gateway mode
       if (process.env.EXECUTION_MODE === 'gateway' && !input.dryRun && typeof this.httpClient?.post === 'function' && this.gatewayUrl) {
-        const activeDbConfig = this.configStore.get('database');
+        const activeDbConfig = input.profile
+          ? this.configStore.get(`profiles.${input.profile}`)
+          : this.configStore.get('database');
         if (!activeDbConfig) {
-          throw new ConfigurationError('No active database configuration found. Please run connect first.');
+          throw new ConfigurationError(
+            input.profile
+              ? `Connection profile "${input.profile}" not found.`
+              : 'No active database configuration found. Please run connect first.'
+          );
         }
 
         const targetDbConfig = {
@@ -272,9 +278,15 @@ export class RestoreUseCase {
             }
 
             // Skip duplicate file-based decrypt/checksum/decompress steps below
-            const activeDbConfig = this.configStore.get('database');
+            const activeDbConfig = input.profile
+              ? this.configStore.get(`profiles.${input.profile}`)
+              : this.configStore.get('database');
             if (!activeDbConfig) {
-              throw new ConfigurationError('No active database configuration found. Please run connect first.');
+              throw new ConfigurationError(
+                input.profile
+                  ? `Connection profile "${input.profile}" not found.`
+                  : 'No active database configuration found. Please run connect first.'
+              );
             }
             const targetDbConfig = {
               ...activeDbConfig,
@@ -397,9 +409,15 @@ export class RestoreUseCase {
       }
 
       // 7. Resolve Target Database Configuration
-      const activeDbConfig = this.configStore.get('database');
+      const activeDbConfig = input.profile
+        ? this.configStore.get(`profiles.${input.profile}`)
+        : this.configStore.get('database');
       if (!activeDbConfig) {
-        throw new ConfigurationError('No active database configuration found. Please run connect first.');
+        throw new ConfigurationError(
+          input.profile
+            ? `Connection profile "${input.profile}" not found.`
+            : 'No active database configuration found. Please run connect first.'
+        );
       }
 
       const targetDbConfig = {

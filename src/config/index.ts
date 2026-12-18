@@ -40,7 +40,9 @@ export interface LogConfig {
 export interface AppConfig {
   env: string;
   version?: string;
+  activeProfile?: string;
   database?: DatabaseConfig;
+  profiles?: Record<string, DatabaseConfig>;
   storage: StorageConfig;
   logging: LogConfig;
   backup?: {
@@ -84,6 +86,17 @@ class ConfigManager {
             );
           } catch (err) {
             console.warn(`Failed to decrypt database password in ${this.configPath}:`, (err as any)?.message || err);
+          }
+        }
+        if ((customConfig as any)?.profiles && typeof (customConfig as any).profiles === 'object') {
+          for (const [name, prof] of Object.entries<any>((customConfig as any).profiles)) {
+            if (prof?.password) {
+              try {
+                prof.password = keyManager.decryptSecret(prof.password);
+              } catch (err) {
+                console.warn(`Failed to decrypt password for profile "${name}" in ${this.configPath}:`, (err as any)?.message || err);
+              }
+            }
           }
         }
       } catch (error) {
@@ -158,10 +171,60 @@ class ConfigManager {
     return this.config;
   }
 
+  getDatabase(profileName?: string): DatabaseConfig | undefined {
+    if (profileName) {
+      return this.config.profiles?.[profileName];
+    }
+    if (this.config.database) {
+      return this.config.database;
+    }
+    if (this.config.activeProfile && this.config.profiles?.[this.config.activeProfile]) {
+      return this.config.profiles[this.config.activeProfile];
+    }
+    return undefined;
+  }
+
   // called by connect.ts
-  setDatabase(config: DatabaseConfig): void {
+  setDatabase(config: DatabaseConfig, profileName?: string): void {
     this.config.database = config;
+    if (profileName) {
+      if (!this.config.profiles) {
+        this.config.profiles = {};
+      }
+      this.config.profiles[profileName] = config;
+      this.config.activeProfile = profileName;
+    }
     this.saveConfig();
+  }
+
+  listProfiles(): { activeProfile?: string; profiles: Record<string, DatabaseConfig> } {
+    return {
+      activeProfile: this.config.activeProfile,
+      profiles: { ...(this.config.profiles || {}) },
+    };
+  }
+
+  useProfile(profileName: string): DatabaseConfig {
+    const target = this.config.profiles?.[profileName];
+    if (!target) {
+      throw new Error(`Connection profile "${profileName}" not found`);
+    }
+    this.config.activeProfile = profileName;
+    this.config.database = target;
+    this.saveConfig();
+    return target;
+  }
+
+  removeProfile(profileName: string): boolean {
+    if (!this.config.profiles || !this.config.profiles[profileName]) {
+      return false;
+    }
+    delete this.config.profiles[profileName];
+    if (this.config.activeProfile === profileName) {
+      delete this.config.activeProfile;
+    }
+    this.saveConfig();
+    return true;
   }
 
   setStorage(storage: Partial<StorageConfig>): void {
@@ -179,6 +242,15 @@ class ConfigManager {
           ...configToSave.database,
           password: keyManager.encryptSecret(configToSave.database.password),
         };
+      }
+      if (configToSave.profiles && typeof configToSave.profiles === 'object') {
+        const encryptedProfiles: Record<string, DatabaseConfig> = {};
+        for (const [name, prof] of Object.entries(configToSave.profiles)) {
+          encryptedProfiles[name] = prof?.password
+            ? { ...prof, password: keyManager.encryptSecret(prof.password) }
+            : { ...prof };
+        }
+        configToSave.profiles = encryptedProfiles;
       }
 
       const configDir = path.dirname(this.configPath);

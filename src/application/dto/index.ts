@@ -7,6 +7,7 @@ export interface ConnectDTO {
   username?: string;
   password?: string;
   database?: string;
+  profile?: string;
   ssl?: boolean;
 }
 
@@ -15,6 +16,7 @@ export interface ConnectResultDTO {
   version?: string;
   error?: string;
   database?: string;
+  profile?: string;
   host?: string;
 }
 
@@ -31,6 +33,7 @@ export interface BackupRequestInputDTO {
   retentionDays?: number;
   async?: boolean;
   storage?: string;
+  profile?: string;
   encrypt?: boolean;
   key?: string;
   noStoreKey?: boolean;
@@ -53,6 +56,7 @@ export interface RestoreRequestInputDTO {
   backupId?: string;
   filePath?: string;
   database?: string;
+  profile?: string;
   target?: string;
   tables?: string[];
   key?: string;
@@ -76,6 +80,7 @@ export interface ListBackupsInputDTO {
   type?: string;
   limit?: number;
   database?: string;
+  profile?: string;
   status?: string;
 }
 

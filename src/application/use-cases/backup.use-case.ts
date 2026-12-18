@@ -33,9 +33,15 @@ export class BackupUseCase {
   ) {}
 
   async execute(input: BackupRequestInputDTO): Promise<BackupExecutionResultDTO> {
-    const dbConfig = this.configStore.get('database');
+    const dbConfig = input.profile
+      ? this.configStore.get(`profiles.${input.profile}`)
+      : this.configStore.get('database');
     if (!dbConfig) {
-      throw new ConfigurationError('No database configuration found. Please run connect first.');
+      throw new ConfigurationError(
+        input.profile
+          ? `Connection profile "${input.profile}" not found. Please run connect --profile ${input.profile} first.`
+          : 'No database configuration found. Please run connect first.'
+      );
     }
 
     // Resolve storage configuration
