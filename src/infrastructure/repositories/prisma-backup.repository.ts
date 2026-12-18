@@ -2,6 +2,7 @@ import { metadataClient, MetadataClient } from '../../lib/metadata-client';
 import { IBackupRepository } from '../../domain/interfaces/backup-repository.interface';
 import { BackupJobModel, StorageLocationModel } from '../../domain/models';
 import { prisma, connectDatabase } from '../../config/database';
+import { keyManager } from '../../lib/key-manager';
 
 export class PrismaBackupRepository implements IBackupRepository {
   private dbInitialized = false;
@@ -23,6 +24,23 @@ export class PrismaBackupRepository implements IBackupRepository {
     return this.client || metadataClient;
   }
 
+  private decryptStorage(storage: any): any {
+    if (!storage) return storage;
+    const copy = { ...storage };
+    if (typeof copy.accessKey === 'string' && copy.accessKey.length > 0) {
+      try { copy.accessKey = keyManager.decryptSecret(copy.accessKey); } catch { /* leave as-is */ }
+    }
+    if (typeof copy.secretKey === 'string' && copy.secretKey.length > 0) {
+      try { copy.secretKey = keyManager.decryptSecret(copy.secretKey); } catch { /* leave as-is */ }
+    }
+    return copy;
+  }
+
+  private decryptJobStorage(job: any): any {
+    if (!job || !job.storageLocation) return job;
+    return { ...job, storageLocation: this.decryptStorage(job.storageLocation) };
+  }
+
   async findJobById(id: string): Promise<BackupJobModel | null> {
     if (this.useDirectSqlite()) {
       await this.ensureDb();
@@ -30,7 +48,7 @@ export class PrismaBackupRepository implements IBackupRepository {
         where: { id },
         include: { storageLocation: true },
       });
-      return (job as unknown as BackupJobModel) || null;
+      return (this.decryptJobStorage(job) as unknown as BackupJobModel) || null;
     }
     const job = await this.getClient().getJob(id);
     return (job as unknown as BackupJobModel) || null;
@@ -88,7 +106,7 @@ export class PrismaBackupRepository implements IBackupRepository {
     if (this.useDirectSqlite()) {
       await this.ensureDb();
       const storage = await prisma.storageLocation.findUnique({ where: { name } });
-      return (storage as unknown as StorageLocationModel) || null;
+      return (this.decryptStorage(storage) as unknown as StorageLocationModel) || null;
     }
     const storage = await this.getClient().getStorage(name);
     return (storage as unknown as StorageLocationModel) || null;
@@ -98,7 +116,7 @@ export class PrismaBackupRepository implements IBackupRepository {
     if (this.useDirectSqlite()) {
       await this.ensureDb();
       const storage = await prisma.storageLocation.findFirst({ where: { default: true, enabled: true } });
-      return (storage as unknown as StorageLocationModel) || null;
+      return (this.decryptStorage(storage) as unknown as StorageLocationModel) || null;
     }
     const storage = await this.getClient().getDefaultStorage();
     return (storage as unknown as StorageLocationModel) || null;
@@ -111,7 +129,7 @@ export class PrismaBackupRepository implements IBackupRepository {
         where: enabledOnly ? { enabled: true } : undefined,
         orderBy: [{ default: 'desc' }, { createdAt: 'desc' }],
       });
-      return (storages || []) as unknown as StorageLocationModel[];
+      return (storages || []).map((s) => this.decryptStorage(s)) as unknown as StorageLocationModel[];
     }
     const storages = await this.getClient().listStorage(enabledOnly);
     return (storages || []) as unknown as StorageLocationModel[];

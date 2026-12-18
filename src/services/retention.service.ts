@@ -4,6 +4,7 @@ import os from 'os';
 import { prisma, connectDatabase } from '../config/database';
 import { config } from '../config';
 import { StorageProviderFactory } from '../infrastructure/storage/storage-provider.factory';
+import { keyManager } from '../lib/key-manager';
 import { createModuleLogger } from '../utils/logger';
 
 const log = createModuleLogger('retention-service');
@@ -169,7 +170,14 @@ export class RetentionService {
       if (!key) {
         throw new Error('Missing S3 object key for backup');
       }
-      const provider = this.storageFactory.create(storageLocation);
+      const decryptedStorage = { ...storageLocation };
+      if (typeof decryptedStorage.accessKey === 'string' && decryptedStorage.accessKey.length > 0) {
+        try { decryptedStorage.accessKey = keyManager.decryptSecret(decryptedStorage.accessKey); } catch { /* leave as-is */ }
+      }
+      if (typeof decryptedStorage.secretKey === 'string' && decryptedStorage.secretKey.length > 0) {
+        try { decryptedStorage.secretKey = keyManager.decryptSecret(decryptedStorage.secretKey); } catch { /* leave as-is */ }
+      }
+      const provider = this.storageFactory.create(decryptedStorage);
       if (typeof provider.delete === 'function') {
         await provider.delete(key);
       }

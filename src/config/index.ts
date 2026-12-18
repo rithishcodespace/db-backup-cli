@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { APP_VERSION } from '../version';
+import { keyManager } from '../lib/key-manager';
 
 // Load environment variables quietly
 dotenv.config({ quiet: true });
@@ -76,6 +77,15 @@ class ConfigManager {
       try {
         const fileContent = fs.readFileSync(this.configPath, 'utf-8');
         customConfig = JSON.parse(fileContent);
+        if ((customConfig as any)?.database?.password) {
+          try {
+            (customConfig as any).database.password = keyManager.decryptSecret(
+              (customConfig as any).database.password
+            );
+          } catch (err) {
+            console.warn(`Failed to decrypt database password in ${this.configPath}:`, (err as any)?.message || err);
+          }
+        }
       } catch (error) {
         console.warn(`Failed to load config from ${this.configPath}:`, error);
       }
@@ -164,6 +174,12 @@ class ConfigManager {
       // Remove version from saved config (it comes from package.json)
       const configToSave = { ...this.config };
       delete (configToSave as any).version;
+      if (configToSave.database?.password) {
+        configToSave.database = {
+          ...configToSave.database,
+          password: keyManager.encryptSecret(configToSave.database.password),
+        };
+      }
 
       const configDir = path.dirname(this.configPath);
       if (!fs.existsSync(configDir)) {

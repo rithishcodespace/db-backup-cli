@@ -1,6 +1,7 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
 import { createModuleLogger } from '../logger';
 import { prisma, connectDatabase } from '../config/database';
+import { keyManager } from './key-manager';
 
 const log = createModuleLogger('metadata-client');
 
@@ -539,13 +540,56 @@ export class MetadataClient {
 
   // ==================== Storage Locations ====================
 
+  private encryptStorageData(data: any): any {
+    if (!data) return data;
+    const copy = { ...data };
+    if (typeof copy.accessKey === 'string' && copy.accessKey.length > 0) {
+      copy.accessKey = keyManager.encryptSecret(copy.accessKey);
+    }
+    if (typeof copy.secretKey === 'string' && copy.secretKey.length > 0) {
+      copy.secretKey = keyManager.encryptSecret(copy.secretKey);
+    }
+    return copy;
+  }
+
+  private decryptStorageRow(row: any): any {
+    if (!row) return row;
+    const copy = { ...row };
+    if (typeof copy.accessKey === 'string' && copy.accessKey.length > 0) {
+      try { copy.accessKey = keyManager.decryptSecret(copy.accessKey); } catch { /* leave as-is */ }
+    }
+    if (typeof copy.secretKey === 'string' && copy.secretKey.length > 0) {
+      try { copy.secretKey = keyManager.decryptSecret(copy.secretKey); } catch { /* leave as-is */ }
+    }
+    return copy;
+  }
+
+  private encryptNotificationData(data: any): any {
+    if (!data) return data;
+    const copy = { ...data };
+    if (typeof copy.smtpPassword === 'string' && copy.smtpPassword.length > 0) {
+      copy.smtpPassword = keyManager.encryptSecret(copy.smtpPassword);
+    }
+    return copy;
+  }
+
+  private decryptNotificationRow(row: any): any {
+    if (!row) return row;
+    const copy = { ...row };
+    if (typeof copy.smtpPassword === 'string' && copy.smtpPassword.length > 0) {
+      try { copy.smtpPassword = keyManager.decryptSecret(copy.smtpPassword); } catch { /* leave as-is */ }
+    }
+    return copy;
+  }
+
   async listStorage(enabledOnly?: boolean): Promise<any[]> {
     if (this.useDirectSqlite()) {
       await this.ensureDb();
-      return prisma.storageLocation.findMany({
+      const rows = await prisma.storageLocation.findMany({
         where: enabledOnly !== undefined ? { enabled: enabledOnly } : undefined,
         orderBy: [{ default: 'desc' }, { createdAt: 'desc' }],
       });
+      return rows.map((r) => this.decryptStorageRow(r));
     }
     const params: any = {};
     if (enabledOnly !== undefined) params.enabled = String(enabledOnly);
@@ -569,7 +613,8 @@ export class MetadataClient {
   async getDefaultStorage(): Promise<any | null> {
     if (this.useDirectSqlite()) {
       await this.ensureDb();
-      return prisma.storageLocation.findFirst({ where: { default: true, enabled: true } });
+      const row = await prisma.storageLocation.findFirst({ where: { default: true, enabled: true } });
+      return this.decryptStorageRow(row);
     }
     try {
       return await this.request(
@@ -586,7 +631,8 @@ export class MetadataClient {
   async getStorage(nameOrId: string): Promise<any | null> {
     if (this.useDirectSqlite()) {
       await this.ensureDb();
-      return prisma.storageLocation.findFirst({ where: { OR: [{ name: nameOrId }, { id: nameOrId }] } });
+      const row = await prisma.storageLocation.findFirst({ where: { OR: [{ name: nameOrId }, { id: nameOrId }] } });
+      return this.decryptStorageRow(row);
     }
     try {
       return await this.request(
@@ -606,7 +652,8 @@ export class MetadataClient {
       if (data.default) {
         await prisma.storageLocation.updateMany({ data: { default: false } });
       }
-      return prisma.storageLocation.create({ data: data as any });
+      const created = await prisma.storageLocation.create({ data: this.encryptStorageData(data) as any });
+      return this.decryptStorageRow(created);
     }
     return this.request(
       () => this.client.post('/api/storage', data),
@@ -655,7 +702,8 @@ export class MetadataClient {
   async listNotificationConfigs(): Promise<any[]> {
     if (this.useDirectSqlite()) {
       await this.ensureDb();
-      return prisma.notificationConfig.findMany();
+      const rows = await prisma.notificationConfig.findMany();
+      return rows.map((r) => this.decryptNotificationRow(r));
     }
     const res: any = await this.request(
       () => this.client.get('/api/notifications/config'),
@@ -675,7 +723,8 @@ export class MetadataClient {
   async getNotificationConfig(type: string): Promise<any | null> {
     if (this.useDirectSqlite()) {
       await this.ensureDb();
-      return prisma.notificationConfig.findUnique({ where: { type } });
+      const row = await prisma.notificationConfig.findUnique({ where: { type } });
+      return this.decryptNotificationRow(row);
     }
     try {
       return await this.request(
@@ -692,11 +741,13 @@ export class MetadataClient {
   async upsertNotificationConfig(type: string, data: any): Promise<any> {
     if (this.useDirectSqlite()) {
       await this.ensureDb();
-      return prisma.notificationConfig.upsert({
+      const encryptedData = this.encryptNotificationData(data);
+      const row = await prisma.notificationConfig.upsert({
         where: { type },
-        create: { type, ...data },
-        update: data,
+        create: { type, ...encryptedData },
+        update: encryptedData,
       });
+      return this.decryptNotificationRow(row);
     }
     return this.request(
       () => this.client.post(`/api/notifications/config/${encodeURIComponent(type)}`, data),

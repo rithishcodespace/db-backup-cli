@@ -11,6 +11,7 @@ const MASTER_KEY_FILE = path.join(KEYSTORE_DIR, 'master.key');
 const ALGORITHM = 'aes-256-gcm';
 const IV_LENGTH = 16;
 const SALT_LENGTH = 32;
+const SECRET_PREFIX = 'enc:v1:';
 
 export interface KeyEntry {
     backupId: string;
@@ -295,6 +296,44 @@ export class KeyManager {
 
     getKeystorePath(): string {
         return KEYSTORE_FILE;
+    }
+
+    isEncryptedSecret(value?: string | null): boolean {
+        return typeof value === 'string' && value.startsWith(SECRET_PREFIX);
+    }
+
+    encryptSecret(plaintext: string): string {
+        if (!plaintext || this.isEncryptedSecret(plaintext)) {
+            return plaintext;
+        }
+        const masterKey = this.getOrCreateMasterKey();
+        const iv = randomBytes(IV_LENGTH);
+        const cipher = createCipheriv(ALGORITHM, masterKey, iv);
+        const encrypted = Buffer.concat([
+            cipher.update(plaintext, 'utf-8'),
+            cipher.final(),
+        ]);
+        const tag = cipher.getAuthTag();
+        return `${SECRET_PREFIX}${iv.toString('base64')}:${tag.toString('base64')}:${encrypted.toString('base64')}`;
+    }
+
+    decryptSecret(value: string): string {
+        if (!value || !this.isEncryptedSecret(value)) {
+            return value;
+        }
+        const parts = value.slice(SECRET_PREFIX.length).split(':');
+        if (parts.length !== 3) {
+            throw new Error('Malformed encrypted secret payload');
+        }
+        const [ivB64, tagB64, cipherB64] = parts;
+        const masterKey = this.getOrCreateMasterKey();
+        const decipher = createDecipheriv(ALGORITHM, masterKey, Buffer.from(ivB64, 'base64'));
+        decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+        const decrypted = Buffer.concat([
+            decipher.update(Buffer.from(cipherB64, 'base64')),
+            decipher.final(),
+        ]);
+        return decrypted.toString('utf-8');
     }
 }
 

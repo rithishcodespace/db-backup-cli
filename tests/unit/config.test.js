@@ -85,14 +85,20 @@ test('config persists database configuration without version metadata', () => {
 
     const savedConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
 
-    assert.deepEqual(savedConfig.database, {
-      type: 'postgresql',
-      host: 'localhost',
-      port: 5432,
-      username: 'app',
-      password: 'secret',
-      database: 'appdb',
-    });
+    assert.ok(savedConfig.database.password.startsWith('enc:v1:'));
+    assert.notEqual(savedConfig.database.password, 'secret');
+    assert.deepEqual(
+      { ...savedConfig.database, password: 'secret' },
+      {
+        type: 'postgresql',
+        host: 'localhost',
+        port: 5432,
+        username: 'app',
+        password: 'secret',
+        database: 'appdb',
+      }
+    );
+    assert.equal(config.get('database').password, 'secret');
     assert.equal(savedConfig.version, undefined);
   } finally {
     restoreEnv(saved);
