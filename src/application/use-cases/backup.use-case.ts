@@ -6,6 +6,8 @@ import { IConfigStore } from './connect.use-case';
 import { ConfigurationError, StorageNotFoundError, BackupExecutionError } from '../../domain/errors';
 import { createModuleLogger } from '../../logger';
 import { executeInProcessBackup } from '../../infrastructure/database/in-process-executor';
+import { assertDiskSpace, DEFAULT_MIN_BACKUP_FREE_BYTES, PartialArtifactTracker } from '../../utils/disk-guard';
+import os from 'os';
 
 const log = createModuleLogger('backup-use-case');
 
@@ -212,6 +214,14 @@ export class BackupUseCase {
     }
 
     // Standalone in-process execution (default)
+    if (storageConfig.type === 'local') {
+      const targetDir = storageConfig.basePath || this.configStore.get('storage.localPath') || os.tmpdir();
+      assertDiskSpace(targetDir, DEFAULT_MIN_BACKUP_FREE_BYTES, 'local backup');
+    }
+
+    const tracker = new PartialArtifactTracker();
+    tracker.attachSignalHandlers();
+
     const backupId = uuidv4();
     const retentionDays = input.retentionDays ?? this.configStore.get('storage.retention');
     const expiresAt =
@@ -282,6 +292,7 @@ export class BackupUseCase {
         queued: false,
       };
     } catch (execErr: any) {
+      await tracker.cleanup();
       if (input.encrypt && storeKey) {
         this.keystore.deleteKey('pending');
       }
@@ -295,6 +306,8 @@ export class BackupUseCase {
         // ignore metadata update failure
       }
       throw execErr;
+    } finally {
+      tracker.detachSignalHandlers();
     }
   }
 }

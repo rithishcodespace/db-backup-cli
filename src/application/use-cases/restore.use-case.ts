@@ -18,6 +18,7 @@ import {
   ConfigurationError,
 } from '../../domain/errors';
 import { createModuleLogger } from '../../logger';
+import { assertDiskSpace, PartialArtifactTracker } from '../../utils/disk-guard';
 
 const log = createModuleLogger('restore-use-case');
 
@@ -49,18 +50,21 @@ export class RestoreUseCase {
       throw new RestoreExecutionError(`Backup file not found at path: ${input.filePath}`);
     }
 
+    let tracker: PartialArtifactTracker | null = null;
     try {
       let backupRecord: any = null;
       let workingFilePath: string = input.filePath || '';
 
       // 1. Resolve Backup Record if ID is provided
       if (input.backupId) {
-        try {
+        let tracker: PartialArtifactTracker | null = null;
+    try {
           backupRecord = await this.backupRepo.findJobById(input.backupId);
         } catch {
           // Fall back to API gateway query if metadata service is internal
           if (this.httpClient && this.gatewayUrl) {
-            try {
+            let tracker: PartialArtifactTracker | null = null;
+    try {
               const res = await this.httpClient.get(`${this.gatewayUrl}/api/dashboard/backups`, {
                 params: { search: input.backupId },
               });
@@ -129,7 +133,8 @@ export class RestoreUseCase {
         const maxAttempts = 120;
         for (let attempt = 0; attempt < maxAttempts; attempt++) {
           await new Promise((r) => setTimeout(r, 1000));
-          try {
+          let tracker: PartialArtifactTracker | null = null;
+    try {
             const statusRes = await this.httpClient.get(`${this.gatewayUrl}/api/restore/${encodeURIComponent(restoreId)}/status`);
             if (statusRes.data && statusRes.data.status && !['waiting', 'active', 'delayed', 'queued'].includes(statusRes.data.status)) {
               jobData = statusRes.data;
@@ -153,6 +158,21 @@ export class RestoreUseCase {
       }
 
       if (input.backupId) {
+        // Pre-flight disk space check in os.tmpdir() for downloaded/decrypted/decompressed artifacts
+        const artifactSize = Number(backupRecord?.fileSize || 0);
+        if (artifactSize > 0) {
+          assertDiskSpace(os.tmpdir(), Math.max(artifactSize * 3, 10 * 1024 * 1024), 'restore temp staging');
+        }
+
+        tracker = new PartialArtifactTracker();
+        tracker.attachSignalHandlers(() => {
+          for (const f of tempFilesToClean) {
+            let tracker: PartialArtifactTracker | null = null;
+    try { if (existsSync(f)) unlinkSync(f); } catch { /* ignore */ }
+          }
+          process.exit(130);
+        });
+
         // 2. Download from S3 if needed
         if (backupRecord.storageType === 's3' || backupRecord.storageLocation?.type === 's3') {
           const storageLocation = backupRecord.storageLocation;
@@ -415,9 +435,11 @@ export class RestoreUseCase {
         details: restoreResult.details,
       };
     } finally {
+      tracker?.detachSignalHandlers();
       // 8. Safely Clean Up All Temporary Staging Files
       for (const f of tempFilesToClean) {
-        try {
+        let tracker: PartialArtifactTracker | null = null;
+    try {
           if (existsSync(f)) {
             unlinkSync(f);
           }

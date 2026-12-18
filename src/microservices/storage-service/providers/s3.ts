@@ -65,15 +65,29 @@ export class S3StorageProvider implements StorageProvider {
       },
     });
 
-    const result: any = await upload.done();
-    log.info('Stream uploaded to S3', { key: remotePath, bucket: this.bucket });
-
-    return {
-      bucket: this.bucket,
-      key: remotePath,
-      etag: result?.ETag,
-      versionId: result?.VersionId,
+    const onSignal = () => {
+      void upload.abort().catch(() => {});
     };
+    process.once('SIGINT', onSignal);
+    process.once('SIGTERM', onSignal);
+
+    try {
+      const result: any = await upload.done();
+      log.info('Stream uploaded to S3', { key: remotePath, bucket: this.bucket });
+
+      return {
+        bucket: this.bucket,
+        key: remotePath,
+        etag: result?.ETag,
+        versionId: result?.VersionId,
+      };
+    } catch (err) {
+      await upload.abort().catch(() => {});
+      throw err;
+    } finally {
+      process.removeListener('SIGINT', onSignal);
+      process.removeListener('SIGTERM', onSignal);
+    }
   }
 
   async upload(localPath: string, remotePath: string): Promise<any> {
