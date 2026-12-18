@@ -81,3 +81,31 @@ jobs:
       - name: Scan Tracked Files for Credential & Secret Leaks
         shell: bash
         run: node scripts/scan-secrets.js
+
+  e2e:
+    name: E2E (SQLite, PostgreSQL, MySQL, MongoDB, S3)
+    runs-on: ubuntu-latest
+    needs: validate
+    env:
+      PG_IMAGE: postgres:16-alpine
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install PostgreSQL and SQLite CLI clients
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client sqlite3
+
+      - name: Install dependencies (Strict Lockfile)
+        run: npm ci
+
+      - name: Generate Prisma client & Build backend
+        run: npx prisma generate && npm run build
+
+      - name: Run Live E2E Tests
+        run: bash scripts/ci-e2e.sh

@@ -108,6 +108,7 @@
     "docker:build": "docker-compose build",
     "test:unit": "node --test tests/unit/*.test.js tests/unit/commands/*.test.js",
     "test:e2e": "node --test tests/e2e/*.test.js",
+    "test:e2e:live": "bash scripts/ci-e2e.sh",
     "test:services": "node tests/integration/test-microservices.js",
     "test:all": "npm run test:unit && npm run test:e2e && npm run test:services && npm run test:phase4",
     "test:phase4": "node tests/integration/test-phase4.js"
