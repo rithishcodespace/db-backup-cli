@@ -25,3 +25,16 @@ test('mutating dashboard and metadata endpoints reject unauthenticated requests'
   const res2 = await request(app).post('/api/schedules').send({ name: 'test', schedule: '0 2 * * *' });
   assert.ok([400, 401].includes(res2.status));
 });
+
+test('CORS allows 127.0.0.1:3000 loopback origin and blocks untrusted external origins', async () => {
+  const allowedRes = await request(app)
+    .get('/health?shallow=true')
+    .set('Origin', 'http://127.0.0.1:3000');
+  assert.equal(allowedRes.status, 200);
+  assert.equal(allowedRes.headers['access-control-allow-origin'], 'http://127.0.0.1:3000');
+
+  const blockedRes = await request(app)
+    .get('/health?shallow=true')
+    .set('Origin', 'https://evil.example.com');
+  assert.equal(blockedRes.status, 500);
+});

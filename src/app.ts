@@ -17,11 +17,21 @@ export function createApp(): Express {
   }));
 
   // CORS Configuration
+  const allowedOrigins = new Set<string>([
+    ...env.CORS_ORIGIN,
+    `http://localhost:${env.PORT}`,
+    `http://127.0.0.1:${env.PORT}`,
+    'http://localhost:3000',
+    'http://127.0.0.1:3000',
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+  ]);
+
   app.use(
     cors({
       origin: (origin, callback) => {
         // Allow requests with no origin (CLI, server-to-server, curl) or allowed origins
-        if (!origin || env.CORS_ORIGIN.includes(origin)) {
+        if (!origin || allowedOrigins.has(origin)) {
           return callback(null, true);
         }
         log.warn('CORS blocked request', { origin });
