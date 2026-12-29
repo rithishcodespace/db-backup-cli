@@ -68,3 +68,6 @@ prisma/*.db-journal
 /flow.txt
 /generated/prisma
 INTERVIEW_GUIDE.md
+
+*.db-shm
+*.db-wal
